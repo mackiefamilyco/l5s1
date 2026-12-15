@@ -621,10 +621,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
 		return
 	}
-	enabledPacks := packs.ParseEnabledCSV(user.EnabledPacks)
-	if user.EnabledPacks == "" {
-		enabledPacks = packs.ParseEnabledCSV(packs.DefaultEnabledPacks)
-	}
+	enabledPacks := packs.ResolveEnabled(user.EnabledPacks)
 	c.JSON(http.StatusOK, gin.H{
 		"id":                    user.ID,
 		"username":              user.Username,
@@ -690,16 +687,11 @@ func (h *AuthHandler) PatchProfile(c *gin.Context) {
 		if raw == "" {
 			clearLastVisit = true
 		} else {
-			t, err := time.Parse(time.RFC3339, raw)
-			if err != nil {
-				// accept date-only YYYY-MM-DD
-				t, err = time.Parse("2006-01-02", raw)
-			}
+			utc, err := parseLastVisit(raw)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid last_visit_at (use ISO date)"})
 				return
 			}
-			utc := t.UTC()
 			if utc.After(time.Now().UTC().Add(24 * time.Hour)) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "last visit cannot be in the far future"})
 				return
@@ -732,6 +724,20 @@ func (h *AuthHandler) PatchProfile(c *gin.Context) {
 		"role":          user.Role,
 		"last_visit_at": user.LastVisitAt,
 	})
+}
+
+// parseLastVisit accepts RFC3339 or a calendar date (YYYY-MM-DD). A date-only
+// value is stored as that same calendar day at 00:00:00Z (never shifted by a
+// server or client timezone); the UI reads it back with UTC fields.
+func parseLastVisit(raw string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t.UTC(), nil
+	}
+	t, err := time.Parse("2006-01-02", raw)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return t.UTC(), nil
 }
 
 func devicesJSON(creds []models.Credential, currentCredHex string) []gin.H {

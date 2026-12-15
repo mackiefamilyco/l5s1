@@ -32,10 +32,7 @@ func (h *TagsHandler) ListActive(c *gin.Context) {
 		return
 	}
 
-	enabled := packs.ParseEnabledCSV(user.EnabledPacks)
-	if user.EnabledPacks == "" {
-		enabled = packs.ParseEnabledCSV(packs.DefaultEnabledPacks)
-	}
+	enabled := packs.ResolveEnabled(user.EnabledPacks)
 	effective := packs.EffectiveKeys(enabled)
 	assigned := packs.AssignedSystemKeys()
 
@@ -146,10 +143,7 @@ func (h *TagsHandler) ListPacks(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "user not found"})
 		return
 	}
-	enabled := packs.ParseEnabledCSV(user.EnabledPacks)
-	if user.EnabledPacks == "" {
-		enabled = packs.ParseEnabledCSV(packs.DefaultEnabledPacks)
-	}
+	enabled := packs.ResolveEnabled(user.EnabledPacks)
 	enSet := map[string]bool{}
 	for _, k := range enabled {
 		enSet[k] = true
@@ -195,7 +189,7 @@ func (h *TagsHandler) PutPacks(c *gin.Context) {
 		return
 	}
 	normalized := packs.NormalizeEnabled(req.Packs)
-	csv := packs.FormatEnabledCSV(normalized)
+	csv := packs.StorageValue(normalized)
 	if err := h.DB.Model(&models.User{}).Where("id = ?", userID).Update("enabled_packs", csv).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "save packs failed"})
 		return

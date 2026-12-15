@@ -155,6 +155,29 @@ func ParseEnabledCSV(csv string) []string {
 	return NormalizeEnabled(parts)
 }
 
+// NoneSentinel is stored in users.enabled_packs when the user explicitly
+// turned every optional pack off. An empty/NULL value means "never set" and
+// resolves to DefaultEnabledPacks (existing behaviour).
+const NoneSentinel = "none"
+
+// ResolveEnabled turns a stored enabled_packs value into the optional packs
+// in effect: "" (never set) -> default; "none" -> no optional packs; else CSV.
+func ResolveEnabled(stored string) []string {
+	if strings.TrimSpace(stored) == "" {
+		return ParseEnabledCSV(DefaultEnabledPacks)
+	}
+	return ParseEnabledCSV(stored)
+}
+
+// StorageValue is the value to persist for an explicit user choice; an empty
+// selection is stored as NoneSentinel so it is not mistaken for "unset".
+func StorageValue(keys []string) string {
+	if csv := FormatEnabledCSV(keys); csv != "" {
+		return csv
+	}
+	return NoneSentinel
+}
+
 // FormatEnabledCSV stores optional packs as CSV.
 func FormatEnabledCSV(keys []string) string {
 	return strings.Join(NormalizeEnabled(keys), ",")

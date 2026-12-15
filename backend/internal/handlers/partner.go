@@ -189,10 +189,7 @@ func (h *PartnerHandler) PatientTags(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "patient not found"})
 		return
 	}
-	enabled := packs.ParseEnabledCSV(patient.EnabledPacks)
-	if patient.EnabledPacks == "" {
-		enabled = packs.ParseEnabledCSV(packs.DefaultEnabledPacks)
-	}
+	enabled := packs.ResolveEnabled(patient.EnabledPacks)
 	effective := packs.EffectiveKeys(enabled)
 	assigned := packs.AssignedSystemKeys()
 
