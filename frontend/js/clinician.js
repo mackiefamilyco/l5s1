@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { calendarDateInput, formatCalendarDate, localDateInput } from "./helpers.js";
 import {
   ensureTagCatalog,
   formatWhen,
@@ -60,7 +61,7 @@ export function initClinician() {
 
   document.getElementById("btn-clin-set-visit-today")?.addEventListener("click", () => {
     const el = document.getElementById("clin-last-visit");
-    if (el) el.value = toDateInput(new Date());
+    if (el) el.value = localDateInput();
   });
 
   document.getElementById("btn-clin-save-visit")?.addEventListener("click", saveLastVisit);
@@ -151,7 +152,7 @@ async function refreshSummary() {
     syncPackFilterUI();
 
     if (data.last_visit_at) {
-      lastVisitISO = toDateInput(new Date(data.last_visit_at));
+      lastVisitISO = calendarDateInput(data.last_visit_at);
       const visitEl = document.getElementById("clin-last-visit");
       if (visitEl && !visitEl.value) visitEl.value = lastVisitISO;
     } else {
@@ -163,7 +164,7 @@ async function refreshSummary() {
     const until = data.until ? new Date(data.until) : new Date();
     const rangeText =
       since && !Number.isNaN(since.getTime())
-        ? `${since.toLocaleDateString()} – ${until.toLocaleDateString()}`
+        ? `${data.since_source === "last_visit" ? formatCalendarDate(data.since) : since.toLocaleDateString()} – ${until.toLocaleDateString()}`
         : "Last 90 days";
     if (periodEl) {
       const bits = [rangeText];
@@ -316,7 +317,7 @@ async function saveLastVisit() {
     const body = { last_visit_at: raw || "" };
     const data = await api("/api/auth/profile", { method: "PATCH", body });
     if (data.last_visit_at) {
-      lastVisitISO = toDateInput(new Date(data.last_visit_at));
+      lastVisitISO = calendarDateInput(data.last_visit_at);
       if (el) el.value = lastVisitISO;
     } else {
       lastVisitISO = null;
@@ -336,7 +337,11 @@ async function saveLastVisit() {
 async function shareSummary() {
   const data = lastSummary;
   if (!data) return;
-  const since = data.since ? new Date(data.since).toLocaleDateString() : "—";
+  const since = data.since
+    ? data.since_source === "last_visit"
+      ? formatCalendarDate(data.since)
+      : new Date(data.since).toLocaleDateString()
+    : "—";
   const until = data.until ? new Date(data.until).toLocaleDateString() : "—";
   const name = data.patient_name || "Patient";
   const focus = data.pack_filter_label ? `Focus: ${data.pack_filter_label}` : "Focus: All conditions";
@@ -413,11 +418,6 @@ function renderPainHistogram(hist) {
 function toDatetimeLocal(d) {
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function toDateInput(d) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function escapeHtml(s) {

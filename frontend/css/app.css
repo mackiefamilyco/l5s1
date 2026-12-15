@@ -1062,6 +1062,53 @@ button.tag-group-toggle:hover {
   background: var(--lavender-soft);
 }
 
+/* Visible Edit / Delete on each recent entry (swipe is only a shortcut) */
+.entry-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.entry-act {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.9rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--primary);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.entry-act--danger {
+  color: var(--pain-high);
+}
+
+.entry-act:hover { background: var(--surface); }
+.entry-act:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Partner sharing */
+.share-disclosure { margin-top: 0.75rem; }
+.share-disclosure > summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+.granted-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+}
+.readonly-note { font-size: 0.85rem; margin: 0.5rem 0; }
+
 /* Swipeable recent entries: right = edit, left = delete */
 .entry-swipe {
   list-style: none;
@@ -2330,3 +2377,6 @@ button:focus:not(:focus-visible) {
     break-inside: avoid;
   }
 }
+
+.admin-backup { margin-bottom: 1rem; }
+.admin-backup .muted { font-size: 0.85rem; margin: 0.4rem 0 0; }

@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  autoOpenPatientId,
+  calendarDateInput,
+  canWriteObservation,
+  catalogSignature,
+  formatCalendarDate,
+  parseModeFromUrl,
+  parseModeParam,
+  runExclusive,
+  stripModeQuery,
+} from "../js/helpers.js";
+
+test("parseModeParam accepts known modes only", () => {
+  assert.equal(parseModeParam("?mode=partner"), "partner");
+  assert.equal(parseModeParam("?mode=PATIENT"), "patient");
+  assert.equal(parseModeParam("?x=1&mode=clinician"), "clinician");
+  assert.equal(parseModeParam("?mode=admin"), null);
+  assert.equal(parseModeParam("?mode=%3Cscript%3E"), null);
+  assert.equal(parseModeParam(""), null);
+  assert.equal(parseModeParam(undefined), null);
+});
+
+test("parseModeFromUrl handles relative and absolute URLs", () => {
+  assert.equal(parseModeFromUrl("/?mode=partner"), "partner");
+  assert.equal(parseModeFromUrl("https://l5s1.com/?mode=patient#x"), "patient");
+  assert.equal(parseModeFromUrl("/"), null);
+});
+
+test("stripModeQuery removes only mode", () => {
+  assert.equal(stripModeQuery("?mode=partner", "/"), "/");
+  assert.equal(stripModeQuery("?a=1&mode=partner", "/app", "#h"), "/app?a=1#h");
+});
+
+for (const tz of ["America/Phoenix", "America/Los_Angeles", "Pacific/Auckland"]) {
+  test(`calendar date stays the same day in ${tz}`, () => {
+    const prev = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      assert.equal(calendarDateInput("2026-12-10T00:00:00Z"), "2026-12-10");
+      assert.equal(calendarDateInput("2026-12-10T00:00:00.000Z"), "2026-12-10");
+      assert.equal(calendarDateInput("nope"), "");
+      assert.equal(formatCalendarDate("2026-12-10T00:00:00Z", "en-US"), "12/10/2026");
+      // The naive local conversion is what caused the bug in US zones:
+      if (tz !== "Pacific/Auckland") {
+        assert.equal(new Date("2026-12-10T00:00:00Z").getDate(), 9);
+      }
+    } finally {
+      if (prev === undefined) delete process.env.TZ;
+      else process.env.TZ = prev;
+    }
+  });
+}
+
+test("catalogSignature changes only when the catalog changes", () => {
+  const a = { groups: [{ key: "general", tags: [{ key: "left", label: "Left" }] }] };
+  const same = JSON.parse(JSON.stringify(a));
+  assert.equal(catalogSignature(a), catalogSignature(same));
+  const b = { groups: [{ key: "general", tags: [{ key: "left", label: "Left" }, { key: "right" }] }] };
+  assert.notEqual(catalogSignature(a), catalogSignature(b));
+  assert.equal(catalogSignature(null), "");
+});
+
+test("runExclusive ignores re-entrant calls and resets after failure", async () => {
+  const state = { busy: false };
+  let calls = 0;
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const first = runExclusive(state, async () => {
+    calls++;
+    await gate;
+  });
+  assert.equal(await runExclusive(state, async () => calls++), undefined);
+  release();
+  await first;
+  assert.equal(calls, 1);
+  await assert.rejects(runExclusive(state, async () => { throw new Error("x"); }));
+  assert.equal(state.busy, false);
+  await runExclusive(state, async () => calls++);
+  assert.equal(calls, 2);
+});
+
+test("partner helpers", () => {
+  assert.equal(autoOpenPatientId([{ patient_id: "p1" }]), "p1");
+  assert.equal(autoOpenPatientId([{ patient_id: "p1" }, { patient_id: "p2" }]), null);
+  assert.equal(autoOpenPatientId([]), null);
+  assert.equal(canWriteObservation({ can_write: true }), true);
+  assert.equal(canWriteObservation({ can_write: false }), false);
+  assert.equal(canWriteObservation(null), false);
+});
