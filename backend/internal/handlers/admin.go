@@ -33,7 +33,10 @@ type AdminHandler struct {
 // Secret-shaped values (VAPID private key, anything *PRIVATE*/*SECRET*/*TOKEN*)
 // are redacted — they live server-side and must not round-trip through the API.
 func (h *AdminHandler) GetConfig(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"config": redactConfig(h.ConfigCache.All())})
+	c.JSON(http.StatusOK, gin.H{
+		"config":        redactConfig(h.ConfigCache.All()),
+		"allow_signups": h.ConfigCache.AllowSignups(),
+	})
 }
 
 const redactedPlaceholder = "[redacted]"
@@ -58,29 +61,82 @@ func sensitiveConfigKey(k string) bool {
 		strings.Contains(u, "PASSWORD")
 }
 
-// PutConfig updates one or more flags (e.g. ALLOW_SIGNUPS).
+// parseConfigBool validates a boolean config flag (JSON bool or "true"/"false").
+func parseConfigBool(raw any) (string, bool) {
+	switch v := raw.(type) {
+	case bool:
+		if v {
+			return "true", true
+		}
+		return "false", true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true":
+			return "true", true
+		case "false":
+			return "false", true
+		default:
+			return "", false
+		}
+	default:
+		return "", false
+	}
+}
+
+// PutConfig updates one or more flags (e.g. ALLOW_SIGNUPS as bool or "true"/"false").
 // PUT /api/admin/config
 func (h *AdminHandler) PutConfig(c *gin.Context) {
-	var req map[string]string
+	var req map[string]any
 	if err := c.ShouldBindJSON(&req); err != nil || len(req) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "expected JSON object of key/value flags"})
 		return
 	}
-	for k, v := range req {
-		k = strings.TrimSpace(k)
+	// Validate all keys before mutating so invalid input never partially applies.
+	validated := make(map[string]string, len(req))
+	for rawKey, rawVal := range req {
+		k := strings.TrimSpace(rawKey)
 		if k == "" {
 			continue
 		}
-		// A redacted placeholder echoed back from GET must never overwrite the real secret.
-		if sensitiveConfigKey(k) && v == redactedPlaceholder {
+		if k == models.ConfigAllowSignups {
+			norm, ok := parseConfigBool(rawVal)
+			if !ok {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "ALLOW_SIGNUPS must be a boolean (true or false)"})
+				return
+			}
+			validated[k] = norm
 			continue
 		}
+		var strVal string
+		switch v := rawVal.(type) {
+		case string:
+			strVal = v
+		case bool:
+			if v {
+				strVal = "true"
+			} else {
+				strVal = "false"
+			}
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "config values must be strings or booleans"})
+			return
+		}
+		// A redacted placeholder echoed back from GET must never overwrite the real secret.
+		if sensitiveConfigKey(k) && strVal == redactedPlaceholder {
+			continue
+		}
+		validated[k] = strVal
+	}
+	for k, v := range validated {
 		if err := h.ConfigCache.Set(k, v); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to set " + k})
 			return
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"config": redactConfig(h.ConfigCache.All())})
+	c.JSON(http.StatusOK, gin.H{
+		"config":        redactConfig(h.ConfigCache.All()),
+		"allow_signups": h.ConfigCache.AllowSignups(),
+	})
 }
 
 // ListUsers returns a table-friendly user list with device counts.
@@ -166,9 +222,19 @@ func (h *AdminHandler) PatchUser(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot lock your own account"})
 		return
 	}
-	if req.Role != nil && *req.Role != models.RoleAdmin && user.ID == actorID {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot demote your own admin role"})
-		return
+	var desiredRole string
+	if req.Role != nil {
+		desiredRole = strings.ToLower(strings.TrimSpace(*req.Role))
+		switch desiredRole {
+		case models.RoleAdmin, models.RolePatient, models.RolePartner:
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "role must be patient, partner, or admin"})
+			return
+		}
+		if desiredRole != models.RoleAdmin && user.ID == actorID {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "cannot demote your own admin role"})
+			return
+		}
 	}
 
 	updates := map[string]interface{}{}
@@ -178,14 +244,8 @@ func (h *AdminHandler) PatchUser(c *gin.Context) {
 	if req.ForceReRegister != nil {
 		updates["force_re_reg"] = *req.ForceReRegister
 	}
-	if req.Role != nil {
-		switch *req.Role {
-		case models.RoleAdmin, models.RolePatient, models.RolePartner:
-			updates["role"] = *req.Role
-		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid role"})
-			return
-		}
+	if desiredRole != "" {
+		updates["role"] = desiredRole
 	}
 	if req.DisplayName != nil {
 		dn := strings.TrimSpace(*req.DisplayName)
@@ -221,7 +281,26 @@ func (h *AdminHandler) PatchUser(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "no updates"})
 		return
 	}
+	demotingAdmin := desiredRole != "" && desiredRole != models.RoleAdmin && user.Role == models.RoleAdmin
+	deactivatingAdmin := req.IsActive != nil && !*req.IsActive && user.Role == models.RoleAdmin
+	var errLastAdminDemote = errors.New("cannot demote the last active admin")
+	var errLastAdminDeactivate = errors.New("cannot deactivate the last active admin")
+
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if (demotingAdmin || deactivatingAdmin) && user.IsActive {
+			var otherActiveAdmins int64
+			if err := tx.Model(&models.User{}).
+				Where("role = ? AND is_active = ? AND id != ?", models.RoleAdmin, true, user.ID).
+				Count(&otherActiveAdmins).Error; err != nil {
+				return err
+			}
+			if otherActiveAdmins == 0 {
+				if demotingAdmin {
+					return errLastAdminDemote
+				}
+				return errLastAdminDeactivate
+			}
+		}
 		if req.ForceReRegister != nil && *req.ForceReRegister {
 			if err := tx.Where("user_id = ?", user.ID).Delete(&models.Credential{}).Error; err != nil {
 				return err
@@ -230,6 +309,10 @@ func (h *AdminHandler) PatchUser(c *gin.Context) {
 		return tx.Model(&user).Updates(updates).Error
 	})
 	if err != nil {
+		if errors.Is(err, errLastAdminDemote) || errors.Is(err, errLastAdminDeactivate) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		if req.ForceReRegister != nil && *req.ForceReRegister {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not clear credentials"})
 			return
