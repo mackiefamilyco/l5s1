@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { appConfirm } from "./dialog.js";
+import { countSelected, headerText, isCollapsible, startsExpanded } from "./tag-groups.js";
 import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags.js";
 
 const selectedTags = new Set();
@@ -38,6 +39,7 @@ export function initPatient() {
       document.getElementById("user-chip")?.click();
       return;
     }
+    if (toggleTagGroup(e.target)) return;
     const btn = e.target.closest("button[data-tag]");
     if (!btn) return;
     const tag = btn.dataset.tag;
@@ -48,6 +50,7 @@ export function initPatient() {
       selectedTags.add(tag);
       btn.classList.add("selected");
     }
+    updateGroupCount(btn.closest(".tag-group"), selectedTags);
   });
 
   document.getElementById("btn-save-log")?.addEventListener("click", saveLog);
@@ -74,7 +77,10 @@ export async function loadTags() {
  * @param {{ tags?: any[], groups?: any[], only_general?: boolean }} data
  * @param {{ selected?: Set<string>, extraKeys?: string[] }} opts
  */
+let pickerSeq = 0;
+
 function renderTagPickerHTML(data, opts = {}) {
+  pickerSeq++;
   const selected = opts.selected || new Set();
   const groups = Array.isArray(data.groups) ? data.groups : null;
   const flat = data.tags || [];
@@ -94,9 +100,22 @@ function renderTagPickerHTML(data, opts = {}) {
           .map((t) => tagChipButton(t.key, t.label || t.key, selected.has(t.key)))
           .join("");
         if (!chips) return "";
-        return `<div class="tag-group" data-pack="${escapeAttr(g.key)}">
-          <div class="tag-group-label">${escapeHtml(g.label || g.key)}</div>
+        const label = g.label || g.key;
+        if (!isCollapsible(g.key)) {
+          return `<div class="tag-group" data-pack="${escapeAttr(g.key)}">
+          <div class="tag-group-label">${escapeHtml(label)}</div>
           <div class="tag-group-chips tags">${chips}</div>
+        </div>`;
+        }
+        const open = startsExpanded(g.tags, selected);
+        const count = countSelected(g.tags, selected);
+        const cid = `tg-${pickerSeq}-${escapeAttr(g.key)}`;
+        return `<div class="tag-group tag-group--collapsible" data-pack="${escapeAttr(g.key)}">
+          <button type="button" class="tag-group-toggle" aria-expanded="${open}" aria-controls="${cid}" data-label="${escapeAttr(label)}">
+            <span class="tag-group-toggle-text">${escapeHtml(headerText(label, count))}</span>
+            <svg class="tag-group-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="tag-group-chips tags" id="${cid}"${open ? "" : " hidden"}>${chips}</div>
         </div>`;
       })
       .join("");
@@ -129,6 +148,28 @@ function renderTagPickerHTML(data, opts = {}) {
   return html;
 }
 
+/** Expand/collapse a group when its header is clicked. Returns true if handled. */
+function toggleTagGroup(target) {
+  const head = target.closest?.(".tag-group-toggle");
+  if (!head) return false;
+  const open = head.getAttribute("aria-expanded") !== "true";
+  head.setAttribute("aria-expanded", String(open));
+  const chips = head.parentElement?.querySelector(".tag-group-chips");
+  if (chips) chips.hidden = !open;
+  return true;
+}
+
+/** Refresh the "Label · N" count in a collapsible group's header. */
+function updateGroupCount(group, selected) {
+  const head = group?.querySelector(".tag-group-toggle");
+  if (!head) return;
+  const keys = [...group.querySelectorAll("button[data-tag]")].map((b) => ({ key: b.dataset.tag }));
+  head.querySelector(".tag-group-toggle-text").textContent = headerText(
+    head.dataset.label,
+    countSelected(keys, selected),
+  );
+}
+
 function tagChipButton(key, label, isSelected) {
   const sel = isSelected ? ' class="selected"' : "";
   return `<button type="button"${sel} data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
@@ -151,6 +192,7 @@ async function saveLog() {
     document.getElementById("log-notes").value = "";
     selectedTags.clear();
     document.querySelectorAll("#tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
+    document.querySelectorAll("#tag-picker .tag-group--collapsible").forEach((g) => updateGroupCount(g, selectedTags));
     await refreshLogs();
   } catch (err) {
     status.textContent = err.message;
@@ -418,6 +460,7 @@ function wireEditSheet() {
   editSlider?.addEventListener("input", () => syncPainUI(editSlider, editPain));
 
   document.getElementById("edit-tag-picker")?.addEventListener("click", (e) => {
+    if (toggleTagGroup(e.target)) return;
     const btn = e.target.closest("button[data-tag]");
     if (!btn) return;
     const tag = btn.dataset.tag;
@@ -428,6 +471,7 @@ function wireEditSheet() {
       editSelectedTags.add(tag);
       btn.classList.add("selected");
     }
+    updateGroupCount(btn.closest(".tag-group"), editSelectedTags);
   });
 
   sheet.querySelectorAll("[data-edit-dismiss]").forEach((el) => {

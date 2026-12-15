@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "lint": "eslint js/",
+    "test": "node --test tests/",
     "lint:security": "eslint js/ --max-warnings 0"
   },
   "devDependencies": {

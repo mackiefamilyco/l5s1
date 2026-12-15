@@ -1,5 +1,5 @@
 /* L5S1 service worker — offline shell cache + web push */
-const CACHE = "l5s1-v28-beta36-cleanup";
+const CACHE = "l5s1-v29-beta36-tag-groups";
 const PRECACHE = [
   "/",
   "/css/app.css",
@@ -12,6 +12,7 @@ const PRECACHE = [
   "/js/profile.js",
   "/js/admin.js",
   "/js/tags.js",
+  "/js/tag-groups.js",
   "/js/dialog.js",
   "/js/notifications.js",
   "/js/push.js",

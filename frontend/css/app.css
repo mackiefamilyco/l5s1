@@ -876,6 +876,44 @@ button.wide {
   margin: 0;
 }
 
+.tag-group-chips[hidden] {
+  display: none;
+}
+
+button.tag-group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface-soft);
+  color: var(--muted);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+  box-shadow: none;
+}
+
+button.tag-group-toggle:hover {
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+
+.tag-group-chevron {
+  flex: none;
+  transition: transform 0.15s;
+}
+
+.tag-group-toggle[aria-expanded="true"] .tag-group-chevron {
+  transform: rotate(180deg);
+}
+
 .tag-pack-hint {
   margin: 0;
   padding: 0.65rem 0.75rem;
