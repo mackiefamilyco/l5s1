@@ -22,7 +22,7 @@ concurrency:
 
 env:
   # Pinned security tooling (module versions)
-  GOVULNCHECK_VERSION: v1.10.0
+  GOVULNCHECK_VERSION: v1.11.0
   GOSEC_VERSION: v2.30.0
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           # Pin patched 1.27.x (1.25 is end-of-life; no more stdlib fixes)
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache-dependency-path: backend/go.sum
       - name: Test
         run: go test ./...

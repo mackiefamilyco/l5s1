@@ -6,7 +6,7 @@ ARG VERSION=0.0.1-beta.35
 ARG COMMIT=dev
 ARG BUILD_TIME=unknown
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS build
 ARG VERSION
 ARG COMMIT
 ARG BUILD_TIME
