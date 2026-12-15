@@ -110,7 +110,7 @@ type HealthLog struct {
 	ID            uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
 	UserID        string    `gorm:"index;not null" json:"user_id"`   // patient subject
 	AuthorID      string    `gorm:"not null" json:"author_id"`       // patient or partner who entered
-	PainLevel     int       `gorm:"type:smallint" json:"pain_level"` // 1-10
+	PainLevel     int       `gorm:"type:smallint" json:"pain_level"` // 0-10 (0 = non-pain check-in)
 	ShortNotes    string    `gorm:"type:text" json:"short_notes"`
 	Tags          string    `gorm:"type:varchar(255)" json:"tags"`       // CSV/JSON: "uc-flare,bp-high"
 	IsObservation bool      `gorm:"default:false" json:"is_observation"` // partner doctor notes

@@ -25,7 +25,7 @@ type HealthHandler struct {
 }
 
 type createLogRequest struct {
-	PainLevel  int    `json:"pain_level" binding:"required,min=1,max=10"`
+	PainLevel  *int   `json:"pain_level"`
 	ShortNotes string `json:"short_notes"`
 	Tags       string `json:"tags"`
 }
@@ -36,13 +36,17 @@ func (h *HealthHandler) CreateLog(c *gin.Context) {
 	userID := c.GetString(middleware.ContextUserID)
 	var req createLogRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level 1-10 required"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	if req.PainLevel == nil || *req.PainLevel < 0 || *req.PainLevel > 10 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level 0-10 required"})
 		return
 	}
 	log := models.HealthLog{
 		UserID:        userID,
 		AuthorID:      userID,
-		PainLevel:     req.PainLevel,
+		PainLevel:     *req.PainLevel,
 		ShortNotes:    strings.TrimSpace(req.ShortNotes),
 		Tags:          strings.TrimSpace(req.Tags),
 		IsObservation: false,
@@ -92,8 +96,8 @@ func (h *HealthHandler) UpdateLog(c *gin.Context) {
 	}
 	updates := map[string]interface{}{}
 	if req.PainLevel != nil {
-		if *req.PainLevel < 1 || *req.PainLevel > 10 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level must be 1–10"})
+		if *req.PainLevel < 0 || *req.PainLevel > 10 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level must be 0–10"})
 			return
 		}
 		updates["pain_level"] = *req.PainLevel
@@ -385,6 +389,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 
 	if len(logs) == 0 {
 		base["count"] = 0
+		base["pain_count"] = 0
 		base["avg_pain"] = 0
 		base["min_pain"] = 0
 		base["max_pain"] = 0
@@ -401,19 +406,20 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		return
 	}
 
-	sum, minP, maxP := 0, logs[0].PainLevel, logs[0].PainLevel
+	painSum, painCount, minP, maxP := 0, 0, 0, 0
 	tagCounts := map[string]int{}
 	hist := make([]int, 11)
 	trend := make([]gin.H, 0, len(logs))
 	for _, l := range logs {
-		sum += l.PainLevel
-		if l.PainLevel < minP {
-			minP = l.PainLevel
-		}
-		if l.PainLevel > maxP {
-			maxP = l.PainLevel
-		}
 		if l.PainLevel >= 1 && l.PainLevel <= 10 {
+			painSum += l.PainLevel
+			if painCount == 0 || l.PainLevel < minP {
+				minP = l.PainLevel
+			}
+			if painCount == 0 || l.PainLevel > maxP {
+				maxP = l.PainLevel
+			}
+			painCount++
 			hist[l.PainLevel]++
 		}
 		for _, t := range strings.Split(l.Tags, ",") {
@@ -443,9 +449,14 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		spanDays = 1
 	}
 	perWeek := float64(len(logs)) / spanDays * 7
+	avgPain := 0.0
+	if painCount > 0 {
+		avgPain = float64(painSum) / float64(painCount)
+	}
 
 	base["count"] = len(logs)
-	base["avg_pain"] = float64(sum) / float64(len(logs))
+	base["pain_count"] = painCount
+	base["avg_pain"] = avgPain
 	base["min_pain"] = minP
 	base["max_pain"] = maxP
 	base["tag_counts"] = tagCounts

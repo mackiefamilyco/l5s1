@@ -244,17 +244,11 @@ func (h *PartnerHandler) CreateObservation(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "short_notes required"})
 		return
 	}
+	if req.PainLevel < 0 || req.PainLevel > 10 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level must be 0–10"})
+		return
+	}
 	pain := req.PainLevel
-	if pain < 0 {
-		pain = 0
-	}
-	if pain > 10 {
-		pain = 10
-	}
-	// Use 0 when partner only drops qualitative notes
-	if pain == 0 {
-		pain = 1 // schema allows 1-10 display; observations marked separately
-	}
 	// Always include meta "observation"; keep any condition tags the partner picked
 	tags := normalizeObservationTags(req.Tags)
 	log := models.HealthLog{
