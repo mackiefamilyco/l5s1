@@ -146,6 +146,8 @@ func New(d Deps) *gin.Engine {
 			partner.GET("/patients/:id/logs", partnerH.PatientLogs)
 			partner.GET("/patients/:id/tags", partnerH.PatientTags)
 			partner.POST("/patients/:id/observations", partnerH.CreateObservation)
+			partner.PATCH("/patients/:id/observations/:obsId", partnerH.UpdateObservation)
+			partner.DELETE("/patients/:id/observations/:obsId", partnerH.DeleteObservation)
 		}
 
 		// Admin workspace

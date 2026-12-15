@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -16,6 +17,33 @@ import (
 	"gorm.io/gorm"
 )
 
+var (
+	minLogCreatedAt  = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	maxLogFutureSkew = 2 * time.Minute
+)
+
+// parseLogCreatedAt parses an RFC3339 timestamp for log/observation backdating,
+// normalizes it to UTC, and rejects timestamps before 2000-01-01 or more than
+// 2 minutes in the future.
+func parseLogCreatedAt(raw string, now time.Time) (time.Time, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, errors.New("invalid created_at (use RFC3339)")
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}, errors.New("invalid created_at (use RFC3339)")
+	}
+	utc := t.UTC()
+	if utc.Before(minLogCreatedAt) {
+		return time.Time{}, errors.New("created_at must be on or after 2000-01-01")
+	}
+	if utc.After(now.UTC().Add(maxLogFutureSkew)) {
+		return time.Time{}, errors.New("created_at cannot be in the future")
+	}
+	return utc, nil
+}
+
 // HealthHandler manages patient health logs and clinician summaries.
 type HealthHandler struct {
 	DB     *gorm.DB
@@ -25,9 +53,10 @@ type HealthHandler struct {
 }
 
 type createLogRequest struct {
-	PainLevel  *int   `json:"pain_level"`
-	ShortNotes string `json:"short_notes"`
-	Tags       string `json:"tags"`
+	PainLevel  *int    `json:"pain_level"`
+	ShortNotes string  `json:"short_notes"`
+	Tags       string  `json:"tags"`
+	CreatedAt  *string `json:"created_at"`
 }
 
 // CreateLog records a patient self-entry.
@@ -43,6 +72,16 @@ func (h *HealthHandler) CreateLog(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level 0-10 required"})
 		return
 	}
+	now := time.Now().UTC()
+	createdAt := now
+	if req.CreatedAt != nil && strings.TrimSpace(*req.CreatedAt) != "" {
+		parsed, err := parseLogCreatedAt(*req.CreatedAt, now)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		createdAt = parsed
+	}
 	log := models.HealthLog{
 		UserID:        userID,
 		AuthorID:      userID,
@@ -50,7 +89,7 @@ func (h *HealthHandler) CreateLog(c *gin.Context) {
 		ShortNotes:    strings.TrimSpace(req.ShortNotes),
 		Tags:          strings.TrimSpace(req.Tags),
 		IsObservation: false,
-		CreatedAt:     time.Now().UTC(),
+		CreatedAt:     createdAt,
 	}
 	if err := h.DB.Create(&log).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save log"})
@@ -89,6 +128,7 @@ func (h *HealthHandler) UpdateLog(c *gin.Context) {
 		PainLevel  *int    `json:"pain_level"`
 		ShortNotes *string `json:"short_notes"`
 		Tags       *string `json:"tags"`
+		CreatedAt  *string `json:"created_at"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
@@ -107,6 +147,14 @@ func (h *HealthHandler) UpdateLog(c *gin.Context) {
 	}
 	if req.Tags != nil {
 		updates["tags"] = strings.TrimSpace(*req.Tags)
+	}
+	if req.CreatedAt != nil {
+		parsed, err := parseLogCreatedAt(*req.CreatedAt, time.Now().UTC())
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		updates["created_at"] = parsed
 	}
 	if len(updates) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "no updates"})
