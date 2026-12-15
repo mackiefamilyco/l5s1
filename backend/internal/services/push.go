@@ -20,7 +20,7 @@ type Push struct {
 	DB           *gorm.DB
 	VAPIDPublic  string
 	VAPIDPrivate string
-	VAPIDSubject string // mailto: or https:// contact
+	VAPIDSubject string // mailto: or https:// contact (default: the public site URL)
 	Enabled      bool
 }
 
@@ -28,7 +28,7 @@ type Push struct {
 func NewPush(db *gorm.DB) *Push {
 	p := &Push{
 		DB:           db,
-		VAPIDSubject: envOr("VAPID_SUBJECT", "mailto:admin@l5s1.com"),
+		VAPIDSubject: envOr("VAPID_SUBJECT", "https://l5s1.com"),
 	}
 	pub := strings.TrimSpace(os.Getenv("VAPID_PUBLIC_KEY"))
 	priv := strings.TrimSpace(os.Getenv("VAPID_PRIVATE_KEY"))

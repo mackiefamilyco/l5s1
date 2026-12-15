@@ -29,7 +29,7 @@ services:
       # Web Push (optional — if unset, app generates VAPID keys into SQLite app_configs)
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
-      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@l5s1.com}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-https://l5s1.com}
     # Host bind only — SQLite next to compose (not a named Docker volume)
     volumes:
       - type: bind
