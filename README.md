@@ -30,11 +30,11 @@ L5S1 is a **passwordless progressive web app** for personal multi-condition symp
 
 ### Product surface
 
-- **Patient** — pain 1–10, notes, curated tags (filtered by the condition packs you enable; groups other than General are collapsible and show a selected count); swipe recent entries to edit or delete; export your logs as CSV or JSON  
-- **Partner** — observation access granted by the patient; partners with write access can add observations  
+- **Patient** — pain 1–10, notes, curated tags (filtered by the condition packs you enable; groups other than General are collapsible and show a selected count); the selection survives tab switches and is cleared only after a save; Recent entries have visible Edit / Delete buttons (delete always asks to confirm; swipe is an optional shortcut); export your logs as CSV or JSON  
+- **Partner** — observation access granted by the patient (roles never change); the tab opens straight to the timeline when one person is linked and refreshes on every visit or push tap; read-only links hide the observation form; "Share my log" lists who can see your log with a Revoke button  
 - **Clinician summary** — averages, pain histogram, tag frequency, timeline; optional "since last visit" and per-condition focus  
 - **Notifications** — in-app notifications between patient and partner, plus optional Web Push (VAPID)  
-- **Admin** — invite codes, user lock/roles/email, passkey revoke, tag catalog (default vs custom)
+- **Admin** — invite codes, user lock/roles/email, passkey revoke, tag catalog (default vs custom), "Download database backup" (contains all data: store it securely)
 
 ## Container images (GHCR)
 

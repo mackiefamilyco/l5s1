@@ -70,7 +70,7 @@ All routes live under `/api`. Everything except `auth/register|login/*`, `auth/l
 ### Tags and condition packs
 
 - `GET /api/tags` — active tags for the signed-in user
-- `GET|PUT /api/packs` — available / enabled condition packs
+- `GET|PUT /api/packs` — available / enabled condition packs. `users.enabled_packs`: empty/NULL = never set (default pack, stenosis); `none` = the user explicitly turned every optional pack off (General only); otherwise a CSV. No schema change; startup backfill only touches empty/NULL.
 
 ### Notifications and Web Push
 
@@ -99,9 +99,14 @@ All routes live under `/api`. Everything except `auth/register|login/*`, `auth/l
 
 ## Frontend modes
 
-1. **Patient** — pain slider 1–10, short notes, tags from the enabled condition packs (`uc-flare`, `bp-high`, …)
-2. **Partner** — timeline + “Observations for Doctor”
-3. **Clinician** — since last visit / date filter and per-condition focus; averages, histogram and trends
+1. **Patient** — pain slider 1–10, short notes, tags from the enabled condition packs (`uc-flare`, `bp-high`, …). Non-General groups are collapsible. The tag selection, group open/closed state and counts persist across tab switches (chips are re-drawn only when the catalog changed); selection clears after a successful save or sign-out. Save buttons are disabled while a request is in flight. Recent entries show Edit / Delete buttons (delete always confirms; swipe is a shortcut).
+2. **Partner** — timeline + “Observations for Doctor”. Opens directly to the timeline when one person is linked; reloads on every tab switch; the composer is hidden for `can_write=false` links; a "Share my log" disclosure lists `GET /api/partner/granted` with Revoke (`DELETE /api/partner/grant/:partnerId`).
+3. **Clinician** — since last visit / date filter and per-condition focus; averages, histogram and trends. `last_visit_at` is a calendar date stored as `YYYY-MM-DDT00:00:00Z` and displayed with UTC fields, so it never shifts a day in US time zones.
+4. **Admin** — users, invites, tags, and a "Download database backup" button (`GET /api/admin/backup`, blob download).
+
+### Deep links
+
+Push payload URLs carry `?mode=patient|partner|clinician`. On startup `app.js` reads and strips the query (`history.replaceState`); when the app is already open, `sw.js` `notificationclick` posts `{type:"l5s1-open", url}` to the page. Unknown values are ignored. Pure helpers live in `frontend/js/helpers.js` (unit-tested in `frontend/tests/`).
 
 ## Config cache
 
