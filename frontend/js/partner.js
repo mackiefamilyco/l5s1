@@ -1,3 +1,4 @@
+import { activateModal, bindTablistKeyboard } from "./a11y.js";
 import { api } from "./api.js";
 import { createSummaryView } from "./clinician.js";
 import { appConfirm } from "./dialog.js";
@@ -26,6 +27,7 @@ const obsSelectedTags = new Set();
 let editingObs = null; // { id, patient_id }
 let obsEditPainPicker = null;
 let obsEditWhenPicker = null;
+let releaseObsEditModal = null;
 
 export function setPartnerCurrentUser(userId) {
   currentUserId = userId || null;
@@ -45,9 +47,11 @@ export function initPartner() {
     if (obsSelectedTags.has(tag)) {
       obsSelectedTags.delete(tag);
       btn.classList.remove("selected");
+      btn.setAttribute("aria-pressed", "false");
     } else {
       obsSelectedTags.add(tag);
       btn.classList.add("selected");
+      btn.setAttribute("aria-pressed", "true");
     }
   });
   document.querySelector("#share-details > summary")?.addEventListener("click", () => {
@@ -63,11 +67,13 @@ export function initPartner() {
     const btn = e.target.closest("[data-patient]");
     if (btn) void openPatient(btn.dataset.patient, "timeline");
   });
-  document.querySelector(".partner-subtabs")?.addEventListener("click", (e) => {
+  const subtabs = document.querySelector(".partner-subtabs");
+  subtabs?.addEventListener("click", (e) => {
     const tab = e.target.closest("button[data-partner-subtab]");
     if (!tab) return;
     setPartnerSubtab(tab.dataset.partnerSubtab);
   });
+  bindTablistKeyboard(subtabs, (tab) => setPartnerSubtab(tab.dataset.partnerSubtab));
   document.getElementById("partner-logs")?.addEventListener("click", onPartnerLogsClick);
   wireObsEditSheet();
 }
@@ -97,6 +103,7 @@ function setPartnerSubtab(next) {
     const on = b.dataset.partnerSubtab === activeSubtab;
     b.classList.toggle("active", on);
     b.setAttribute("aria-selected", on ? "true" : "false");
+    b.setAttribute("tabindex", on ? "0" : "-1");
   });
   const tlPane = document.getElementById("partner-timeline-pane");
   const sumPane = document.getElementById("partner-summary-pane");
@@ -245,7 +252,7 @@ async function openPatient(id, subtab = activeSubtab) {
     const data = await api(`/api/partner/patients/${id}/logs`);
     const logs = data.logs || [];
     if (!logs.length) {
-      list.innerHTML = `<li class="empty-state">No logs yet.</li>`;
+      list.innerHTML = `<li class="empty-state empty-state--plain">No logs yet.</li>`;
       return;
     }
     list.innerHTML = logs
@@ -303,7 +310,8 @@ async function loadPatientTags(patientId) {
             .map((t) => {
               const key = t.key;
               const label = t.label || key;
-              return `<button type="button" data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
+              const on = obsSelectedTags.has(key);
+              return `<button type="button"${on ? ' class="selected"' : ""} aria-pressed="${on ? "true" : "false"}" data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
             })
             .join("");
           if (!chips) return "";
@@ -321,7 +329,10 @@ async function loadPatientTags(patientId) {
       return;
     }
     picker.innerHTML = `<div class="tag-group-chips tags">${tags
-      .map((t) => `<button type="button" data-tag="${escapeAttr(t.key)}">${escapeHtml(t.label || t.key)}</button>`)
+      .map((t) => {
+        const on = obsSelectedTags.has(t.key);
+        return `<button type="button"${on ? ' class="selected"' : ""} aria-pressed="${on ? "true" : "false"}" data-tag="${escapeAttr(t.key)}">${escapeHtml(t.label || t.key)}</button>`;
+      })
       .join("")}</div>`;
   } catch {
     picker.innerHTML = `<span class="muted">Could not load tags</span>`;
@@ -358,7 +369,10 @@ async function saveObservation() {
     status.textContent = "Observation saved";
     document.getElementById("obs-notes").value = "";
     obsSelectedTags.clear();
-    document.querySelectorAll("#obs-tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
+    document.querySelectorAll("#obs-tag-picker button.selected").forEach((b) => {
+      b.classList.remove("selected");
+      b.setAttribute("aria-pressed", "false");
+    });
     await openPatient(selectedPatientId);
   } catch (err) {
     status.textContent = err.message;
@@ -485,6 +499,12 @@ function openObsEditSheet(obs) {
   if (sheet) {
     sheet.hidden = false;
     document.body.classList.add("dialog-open");
+    releaseObsEditModal?.({ restoreFocus: false });
+    const panel = sheet.querySelector(".entry-edit-panel") || sheet;
+    releaseObsEditModal = activateModal(panel, {
+      onEscape: closeObsEditSheet,
+      initialFocus: notes,
+    });
   }
 }
 
@@ -492,6 +512,9 @@ function closeObsEditSheet() {
   const sheet = document.getElementById("obs-edit-sheet");
   if (sheet) sheet.hidden = true;
   document.body.classList.remove("dialog-open");
+  const release = releaseObsEditModal;
+  releaseObsEditModal = null;
+  release?.({ restoreFocus: true });
   editingObs = null;
 }
 

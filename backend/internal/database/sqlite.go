@@ -160,7 +160,12 @@ func backupBeforeMigrations(db *gorm.DB, path string) error {
 	if st, err := os.Stat(path); err != nil || st.Size() == 0 {
 		return nil
 	}
-	dest := fmt.Sprintf("%s.pre-beta36-%s.bak", path, time.Now().UTC().Format("20060102T150405Z"))
+	now := time.Now().UTC()
+	base := fmt.Sprintf("%s.pre-beta36-%s", path, now.Format("20060102T150405Z"))
+	dest := base + ".bak"
+	if _, err := os.Stat(dest); err == nil {
+		dest = fmt.Sprintf("%s-%d.bak", base, now.Nanosecond())
+	}
 	if err := BackupInto(db, dest); err != nil {
 		return fmt.Errorf("pre-migration backup: %w", err)
 	}

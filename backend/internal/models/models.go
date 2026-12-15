@@ -300,6 +300,7 @@ type Tag struct {
 	SortOrder int       `gorm:"default:0" json:"sort_order"`
 	IsActive  bool      `gorm:"default:true" json:"is_active"`
 	IsSystem  bool      `gorm:"default:false;not null" json:"is_system"` // seeded defaults
+	PackKey   *string   `gorm:"size:64" json:"pack_key"`                 // optional pack membership for custom tags (NULL = unassigned / More)
 	CreatedAt time.Time `json:"created_at"`
 }
 

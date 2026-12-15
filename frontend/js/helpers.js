@@ -85,6 +85,179 @@ export function canWriteObservation(link) {
   return Boolean(link && link.can_write);
 }
 
+/**
+ * Format plain-text visit summary for Share / Copy, including ALL observations
+ * in the selected period (no truncation) and respecting pain_count (pain 0
+ * check-ins are excluded from pain averages/ranges).
+ */
+export function buildShareSummaryText(data, labelForTag = (k) => k, locale) {
+  if (!data) return "";
+  const formatDate = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString(locale);
+  };
+  const since = data.since
+    ? data.since_source === "last_visit"
+      ? formatCalendarDate(data.since, locale)
+      : formatDate(data.since)
+    : "—";
+  const until = data.until ? formatDate(data.until) : "—";
+  const name = data.patient_name || "Patient";
+  const focus = data.pack_filter_label
+    ? `Focus: ${data.pack_filter_label}`
+    : "Focus: All conditions";
+  const painCount =
+    data.pain_count !== undefined
+      ? Number(data.pain_count || 0)
+      : Number(data.count || 0);
+  const painLine =
+    painCount > 0
+      ? `Entries: ${data.count ?? 0} · Pain readings: ${painCount} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.min_pain}–${data.max_pain}`
+      : `Entries: ${data.count ?? 0} · No pain readings`;
+  const lines = [
+    `L5S1 visit summary — ${name}`,
+    `Period: ${since} – ${until}`,
+    focus,
+    painLine,
+    `Partner notes: ${data.observation_count ?? 0}`,
+  ];
+  const groups = data.tag_groups || [];
+  if (groups.length) {
+    lines.push("Tags:");
+    for (const g of groups) {
+      const bits = (g.tags || [])
+        .map((t) => `${labelForTag(t.key)} (${t.count})`)
+        .join(", ");
+      if (bits) lines.push(`  ${g.label}: ${bits}`);
+    }
+  }
+  const obs = data.observations || [];
+  if (obs.length) {
+    lines.push("Partner notes:");
+    for (const o of obs) {
+      const when = o.created_at ? formatDate(o.created_at) : "";
+      lines.push(`  · ${when} ${o.author_name || ""}: ${(o.short_notes || "").trim()}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+export const LAST_USERNAME_KEY = "l5s1-last-username";
+
+/**
+ * Sanitize a username before storing or reading from localStorage.
+ * Stores username only — rejects whitespace, control chars, or token-like strings.
+ */
+export function sanitizeStoredUsername(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s || s.length > 64) return "";
+  if (/[\s\u0000-\u001f\u007f:]/.test(s)) return "";
+  return s;
+}
+
+/**
+ * Turn WebAuthn DOMExceptions (especially NotAllowedError / cancel) into a
+ * calm, user-friendly message.
+ * @param {unknown} err
+ * @param {"discoverable"|"username"|"register"} mode
+ */
+export function classifyPasskeyError(err, mode = "discoverable") {
+  const name = String(err?.name || "");
+  const msg = String(err?.message || "");
+  const cancelled =
+    name === "NotAllowedError" ||
+    name === "AbortError" ||
+    /notallowed|abort|cancel|timed out|operation either timed out/i.test(msg);
+  if (cancelled) {
+    if (mode === "discoverable") {
+      return "Passkey sign-in was cancelled or no matching passkey was found on this device. Try again or use your username instead.";
+    }
+    if (mode === "register") {
+      return "Passkey setup was cancelled. Try again when you’re ready.";
+    }
+    return "Passkey sign-in was cancelled or did not match. Try again.";
+  }
+  return msg || "Passkey action failed";
+}
+
+/**
+ * Format the per-device push status line for Profile.
+ * @param {{ enabled?: boolean, subscribed?: boolean, total?: number, subscription_count?: number } | null} status
+ */
+export function formatPushStatusLine(status) {
+  if (!status || !status.enabled) {
+    return "Push is not available on the server right now.";
+  }
+  const total = Math.max(0, Number(status.total ?? status.subscription_count ?? 0) || 0);
+  const state = status.subscribed ? "on" : "off";
+  const countText = total === 1 ? "1 device total" : `${total} devices total`;
+  return `This device: ${state}, ${countText}`;
+}
+
+/**
+ * Build a lookup Map<tagKey, { key, label }> from GET /api/packs response.
+ * Used in Admin to show each system tag's built-in pack read-only.
+ */
+export function buildSystemTagPackMap(packs) {
+  const map = new Map();
+  if (!Array.isArray(packs)) return map;
+  for (const p of packs) {
+    if (!p?.key) continue;
+    const entry = { key: p.key, label: p.label || p.key };
+    for (const tk of p.tag_keys || []) {
+      if (tk && !map.has(tk)) {
+        map.set(tk, entry);
+      }
+    }
+  }
+  return map;
+}
+
+/**
+ * Human-readable pack label for a tag row in Admin.
+ * System tags resolve from the pack catalog; custom tags resolve from tag.pack_key.
+ */
+export function packLabelForTag(tag, packs = [], systemPackMap = buildSystemTagPackMap(packs)) {
+  if (!tag) return "None (More)";
+  if (tag.is_system) {
+    const hit = systemPackMap.get(tag.key);
+    return hit ? hit.label : "Unassigned (More)";
+  }
+  const key = String(tag.pack_key || "").trim();
+  if (!key) return "None (More)";
+  const pack = (packs || []).find((p) => p.key === key);
+  return pack ? pack.label || pack.key : key;
+}
+
+/**
+ * Build confirmation dialog copy for an admin user role change.
+ */
+export function describeRoleChange(who, fromRole, toRole) {
+  const target = who || "this user";
+  if (toRole === "admin") {
+    return {
+      title: "Make admin?",
+      message: `${target} will get full admin access: manage users, invites, tags, instance settings, and backups.`,
+      confirmLabel: "Make admin",
+      variant: "danger",
+    };
+  }
+  if (fromRole === "admin") {
+    return {
+      title: "Remove admin access?",
+      message: `${target} will change from admin to ${toRole} and lose admin access.`,
+      confirmLabel: `Set ${toRole}`,
+      variant: "danger",
+    };
+  }
+  return {
+    title: `Set as ${toRole}?`,
+    message: `${target} will be set to the ${toRole} role.`,
+    confirmLabel: `Set ${toRole}`,
+    variant: "primary",
+  };
+}
+
 /** Severity band for a pain level: 0 -> none, 1-3 -> low, 4-6 -> mid, 7-10 -> high. */
 export function painBand(level) {
   const n = Number(level);

@@ -1,5 +1,7 @@
 import { api } from "./api.js";
+import { appShareText } from "./dialog.js";
 import {
+  buildShareSummaryText,
   calendarDateInput,
   formatCalendarDate,
   localDateInput,
@@ -182,7 +184,9 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
   function syncPresetUI(presetTitle) {
     presetsEl?.querySelectorAll("button").forEach((b) => {
       const id = b.dataset.preset || b.dataset.days;
-      b.classList.toggle("active", id === activePreset);
+      const on = id === activePreset;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
     });
     if (lastVisitPresetBtn) {
       lastVisitPresetBtn.disabled = !effectiveLastVisitISO;
@@ -198,7 +202,9 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
 
   function syncPackFilterUI() {
     packFiltersEl?.querySelectorAll("button[data-pack-filter]").forEach((b) => {
-      b.classList.toggle("active", (b.dataset.packFilter || "all") === activePackFilter);
+      const on = (b.dataset.packFilter || "all") === activePackFilter;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
     });
   }
 
@@ -214,8 +220,9 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
     packFiltersEl.innerHTML = list
       .map((f) => {
         const key = f.key || "all";
-        const on = key === activePackFilter ? " active" : "";
-        return `<button type="button" class="clin-pack-btn${on}" data-pack-filter="${escapeAttr(key)}">${escapeHtml(f.label || key)}</button>`;
+        const isActive = key === activePackFilter;
+        const on = isActive ? " active" : "";
+        return `<button type="button" class="clin-pack-btn${on}" aria-pressed="${isActive ? "true" : "false"}" data-pack-filter="${escapeAttr(key)}">${escapeHtml(f.label || key)}</button>`;
       })
       .join("");
   }
@@ -544,45 +551,8 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
   async function shareSummary() {
     const data = lastSummary;
     if (!data) return;
-    const since = data.since
-      ? data.since_source === "last_visit"
-        ? formatCalendarDate(data.since)
-        : new Date(data.since).toLocaleDateString()
-      : "—";
-    const until = data.until ? new Date(data.until).toLocaleDateString() : "—";
     const name = data.patient_name || "Patient";
-    const focus = data.pack_filter_label
-      ? `Focus: ${data.pack_filter_label}`
-      : "Focus: All conditions";
-    const painCount = Number(data.pain_count ?? 0);
-    const painLine =
-      painCount > 0
-        ? `Entries: ${data.count ?? 0} · Pain readings: ${painCount} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.min_pain}–${data.max_pain}`
-        : `Entries: ${data.count ?? 0} · No pain readings`;
-    const lines = [
-      `L5S1 visit summary — ${name}`,
-      `Period: ${since} – ${until}`,
-      focus,
-      painLine,
-      `Partner notes: ${data.observation_count ?? 0}`,
-    ];
-    const groups = data.tag_groups || [];
-    if (groups.length) {
-      lines.push("Tags:");
-      for (const g of groups) {
-        const bits = (g.tags || []).map((t) => `${labelForTag(t.key)} (${t.count})`).join(", ");
-        if (bits) lines.push(`  ${g.label}: ${bits}`);
-      }
-    }
-    const obs = (data.observations || []).slice(0, 8);
-    if (obs.length) {
-      lines.push("Partner notes:");
-      for (const o of obs) {
-        const when = o.created_at ? new Date(o.created_at).toLocaleDateString() : "";
-        lines.push(`  · ${when} ${o.author_name || ""}: ${(o.short_notes || "").trim()}`);
-      }
-    }
-    const text = lines.join("\n");
+    const text = buildShareSummaryText(data, labelForTag);
     try {
       if (navigator.share) {
         await navigator.share({ title: `L5S1 summary — ${name}`, text });
@@ -592,14 +562,25 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
       /* user cancelled or failed — fall through to clipboard */
     }
     try {
-      await navigator.clipboard.writeText(text);
-      if (visitStatusEl) {
-        visitStatusEl.classList.remove("error");
-        visitStatusEl.textContent = "Summary copied to clipboard";
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        if (visitStatusEl) {
+          visitStatusEl.classList.remove("error");
+          visitStatusEl.textContent = "Summary copied to clipboard";
+        }
+        return;
       }
     } catch {
-      window.prompt("Copy summary:", text);
+      /* clipboard unavailable — open in-app dialog */
     }
+    await appShareText({
+      title: "Share summary",
+      message: "Select or copy the visit summary below.",
+      label: "Visit summary",
+      text,
+      copyLabel: "Copy",
+      closeLabel: "Close",
+    });
   }
 
   function load(patientId = null) {
@@ -650,10 +631,10 @@ function buildSummaryShellHTML(idPrefix, readOnly) {
 
     <div class="clin-toolbar no-print">
       <div class="clin-presets" data-sum="presets" role="group" aria-label="Date range">
-        <button type="button" data-preset="last_visit" data-sum="preset-last-visit" title="Since saved last visit date">Last visit</button>
-        <button type="button" data-days="7">7 days</button>
-        <button type="button" data-days="30">30 days</button>
-        <button type="button" data-days="90" class="active">90 days</button>
+        <button type="button" data-preset="last_visit" data-sum="preset-last-visit" aria-pressed="false" title="Since saved last visit date">Last visit</button>
+        <button type="button" data-days="7" aria-pressed="false">7 days</button>
+        <button type="button" data-days="30" aria-pressed="false">30 days</button>
+        <button type="button" data-days="90" class="active" aria-pressed="true">90 days</button>
       </div>
       <div class="clin-actions">
         <button type="button" class="secondary" data-sum="btn-print" title="Print or save as PDF">Print</button>
@@ -709,15 +690,15 @@ function emptyCoachHTML({ kind, packLabel, packFilter }) {
   const focus = packLabel || packFilter;
   if (focus) {
     const what = kind === "observations" ? "partner notes" : "check-ins";
-    return `<li class="empty-state clin-empty-coach">
+    return `<li class="empty-state empty-state--plain clin-empty-coach">
       <p>No ${what} with <strong>${escapeHtml(focus)}</strong> tags in this period.</p>
       <p class="muted">Try <strong>All conditions</strong>, or tag entries with this pack on Home / Partner so they show up in a focused visit.</p>
     </li>`;
   }
   if (kind === "observations") {
-    return `<li class="empty-state">No partner observations in this period.</li>`;
+    return `<li class="empty-state empty-state--plain">No partner observations in this period.</li>`;
   }
-  return `<li class="empty-state">No patient entries in this period.</li>`;
+  return `<li class="empty-state empty-state--plain">No patient entries in this period.</li>`;
 }
 
 function renderGroupedTagCounts(groups, fallbackCounts) {
@@ -748,13 +729,14 @@ function renderPainHistogram(hist) {
   const bars = [];
   for (let i = 1; i <= 10; i++) {
     const n = hist[i] || 0;
-    const pct = n > 0 ? Math.max(4, Math.round((n / max) * 100)) : 2;
+    const barH = n > 0 ? Math.max(4, Math.round((n / max) * 100)) : 2;
+    const y = 100 - barH;
     const band = painBand(i);
     bars.push(`
       <div class="hist-col" title="Pain ${i}: ${n} entries">
         <div class="hist-bar-wrap">
           <svg class="hist-bar-svg" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true">
-            <rect class="hist-bar-fill hist-bar--${band}" x="0" y="${100 - pct}" width="10" height="${pct}" rx="2" />
+            <rect class="hist-bar-rect hist-bar-rect--${band} hist-bar-fill hist-bar--${band}" x="0" y="${y}" width="10" height="${barH}" rx="2" />
           </svg>
         </div>
         <span class="hist-label">${i}</span>

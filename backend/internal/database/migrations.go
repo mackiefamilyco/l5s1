@@ -21,6 +21,10 @@ func (MigrationState) TableName() string { return "migration_state" }
 // GrantAccess flipped to 'partner' (see restorePartnerRoles).
 const MigrationPartnerRoles = "beta36-restore-patient-roles"
 
+// MigrationTagsPackKey adds the nullable pack_key column on tags so custom
+// admin tags can belong to a condition pack (existing rows remain NULL).
+const MigrationTagsPackKey = "beta36-tags-pack-key"
+
 // MigrationHealthLogClientKey adds the nullable health_logs.client_key column
 // (if not already added by AutoMigrate) and its partial unique index on
 // (user_id, client_key) ignoring NULLs for idempotent offline-queue retries.
@@ -31,10 +35,16 @@ const MigrationHealthLogClientKey = "beta37-health-log-client-key"
 // summary falls back to users.last_visit_at).
 const MigrationUserLastVisitByPack = "beta37-user-last-visit-by-pack"
 
-var requiredMigrations = []string{
-	MigrationPartnerRoles,
-	MigrationHealthLogClientKey,
-	MigrationUserLastVisitByPack,
+type oneTimeMigration struct {
+	name string
+	fn   func(tx *gorm.DB) (int64, error)
+}
+
+var oneTimeMigrations = []oneTimeMigration{
+	{name: MigrationPartnerRoles, fn: restorePartnerRoles},
+	{name: MigrationTagsPackKey, fn: ensureTagsPackKeyColumn},
+	{name: MigrationHealthLogClientKey, fn: migrateHealthLogClientKey},
+	{name: MigrationUserLastVisitByPack, fn: migrateUserLastVisitByPack},
 }
 
 // migrationsPending reports whether any one-time migration of this release
@@ -47,22 +57,25 @@ func migrationsPending(db *gorm.DB) (bool, error) {
 	if !m.HasTable(&MigrationState{}) {
 		return true, nil
 	}
+	names := make([]string, len(oneTimeMigrations))
+	for i, mig := range oneTimeMigrations {
+		names[i] = mig.name
+	}
 	var n int64
-	if err := db.Model(&MigrationState{}).Where("name IN ?", requiredMigrations).Count(&n).Error; err != nil {
+	if err := db.Model(&MigrationState{}).Where("name IN ?", names).Count(&n).Error; err != nil {
 		return false, err
 	}
-	return n < int64(len(requiredMigrations)), nil
+	return int(n) < len(oneTimeMigrations), nil
 }
 
 // runOneTimeMigrations executes each pending migration once and records it.
 func runOneTimeMigrations(db *gorm.DB) error {
-	if err := runOnce(db, MigrationPartnerRoles, restorePartnerRoles); err != nil {
-		return err
+	for _, mig := range oneTimeMigrations {
+		if err := runOnce(db, mig.name, mig.fn); err != nil {
+			return err
+		}
 	}
-	if err := runOnce(db, MigrationHealthLogClientKey, migrateHealthLogClientKey); err != nil {
-		return err
-	}
-	return runOnce(db, MigrationUserLastVisitByPack, migrateUserLastVisitByPack)
+	return nil
 }
 
 // migrateUserLastVisitByPack ensures the nullable users.last_visit_by_pack
@@ -139,5 +152,20 @@ WHERE role = ?
   )
   AND (id IN (SELECT partner_id FROM partner_accesses) OR id IN (SELECT patient_id FROM partner_accesses))`,
 		models.RolePatient, models.RolePartner)
+	return res.RowsAffected, res.Error
+}
+
+// ensureTagsPackKeyColumn guarantees the nullable pack_key column exists on
+// tags and normalizes any empty string to NULL, leaving existing rows untouched.
+func ensureTagsPackKeyColumn(tx *gorm.DB) (int64, error) {
+	if !tx.Migrator().HasTable("tags") {
+		return 0, nil
+	}
+	if !tx.Migrator().HasColumn(&models.Tag{}, "pack_key") {
+		if err := tx.Exec(`ALTER TABLE tags ADD COLUMN pack_key text`).Error; err != nil {
+			return 0, err
+		}
+	}
+	res := tx.Exec(`UPDATE tags SET pack_key = NULL WHERE pack_key = ''`)
 	return res.RowsAffected, res.Error
 }

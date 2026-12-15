@@ -1,10 +1,13 @@
 /**
- * In-app dialogs (confirm / prompt / alert) — no browser native popups.
+ * In-app dialogs (confirm / prompt / select) — no browser native popups.
  */
+import { activateModal } from "./a11y.js";
 
 let root = null;
 let resolveFn = null;
 let wired = false;
+let releaseModal = null;
+let customConfirmAction = null;
 
 function ensureRoot() {
   if (!root) {
@@ -25,8 +28,10 @@ function ensureRoot() {
             <span class="app-dialog-label-text"></span>
             <input type="text" class="app-dialog-input" autocomplete="off" />
             <select class="app-dialog-select" hidden></select>
+            <textarea class="app-dialog-textarea" readonly rows="10" hidden></textarea>
           </label>
         </div>
+        <p class="app-dialog-status status" role="status" aria-live="polite" hidden></p>
         <div class="app-dialog-actions">
           <button type="button" class="secondary app-dialog-cancel">Cancel</button>
           <button type="button" class="primary app-dialog-confirm">OK</button>
@@ -51,6 +56,10 @@ function wire(el) {
   backdrop?.addEventListener("click", () => close(null));
   cancel?.addEventListener("click", () => close(null));
   confirm?.addEventListener("click", () => {
+    if (typeof customConfirmAction === "function") {
+      customConfirmAction();
+      return;
+    }
     const field = el.querySelector(".app-dialog-field");
     const select = el.querySelector(".app-dialog-select");
     if (field && !field.hidden) {
@@ -69,18 +78,43 @@ function wire(el) {
       close(input.value);
     }
   });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && root && !root.hidden) {
-      e.preventDefault();
-      close(null);
-    }
+}
+
+function openModal(el, initialFocus) {
+  el.hidden = false;
+  document.body.classList.add("dialog-open");
+  releaseModal?.({ restoreFocus: false });
+  const panel = el.querySelector(".app-dialog-panel") || el;
+  releaseModal = activateModal(panel, {
+    onEscape: () => close(null),
+    initialFocus,
   });
+}
+
+function resetOptionalParts(el) {
+  customConfirmAction = null;
+  el.querySelector(".app-dialog-panel")?.classList.remove("is-wide");
+  const textarea = el.querySelector(".app-dialog-textarea");
+  if (textarea) {
+    textarea.hidden = true;
+    textarea.value = "";
+  }
+  const st = el.querySelector(".app-dialog-status");
+  if (st) {
+    st.hidden = true;
+    st.textContent = "";
+    st.classList.remove("error");
+  }
 }
 
 function close(value) {
   if (!root || root.hidden) return;
+  customConfirmAction = null;
   root.hidden = true;
   document.body.classList.remove("dialog-open");
+  const release = releaseModal;
+  releaseModal = null;
+  release?.({ restoreFocus: true });
   const fn = resolveFn;
   resolveFn = null;
   if (fn) fn(value);
@@ -98,6 +132,7 @@ export function appConfirm({
 } = {}) {
   const el = ensureRoot();
   return new Promise((resolve) => {
+    resetOptionalParts(el);
     resolveFn = (v) => resolve(v === true);
     el.querySelector(".app-dialog-title").textContent = title;
     const msg = el.querySelector(".app-dialog-message");
@@ -116,9 +151,7 @@ export function appConfirm({
     confirmBtn.textContent = confirmLabel;
     confirmBtn.classList.toggle("danger", variant === "danger");
     confirmBtn.classList.toggle("primary", variant !== "danger");
-    el.hidden = false;
-    document.body.classList.add("dialog-open");
-    confirmBtn.focus();
+    openModal(el, confirmBtn);
   });
 }
 
@@ -136,6 +169,7 @@ export function appPrompt({
 } = {}) {
   const el = ensureRoot();
   return new Promise((resolve) => {
+    resetOptionalParts(el);
     resolveFn = (v) => {
       if (v === null || v === true) {
         resolve(null);
@@ -165,12 +199,8 @@ export function appPrompt({
     confirmBtn.textContent = confirmLabel;
     confirmBtn.classList.remove("danger");
     confirmBtn.classList.add("primary");
-    el.hidden = false;
-    document.body.classList.add("dialog-open");
-    setTimeout(() => {
-      input.focus();
-      input.select();
-    }, 30);
+    openModal(el, input);
+    input.select();
   });
 }
 
@@ -189,6 +219,7 @@ export function appSelect({
 } = {}) {
   const el = ensureRoot();
   return new Promise((resolve) => {
+    resetOptionalParts(el);
     resolveFn = (v) => {
       if (v === null || v === true) {
         resolve(null);
@@ -216,9 +247,81 @@ export function appSelect({
     confirmBtn.textContent = confirmLabel;
     confirmBtn.classList.remove("danger");
     confirmBtn.classList.add("primary");
-    el.hidden = false;
-    document.body.classList.add("dialog-open");
-    setTimeout(() => select.focus(), 30);
+    openModal(el, select);
+  });
+}
+
+/**
+ * Show read-only selectable text with a Copy button (replaces window.prompt).
+ * @param {{ title?: string, message?: string, label?: string, text?: string, copyLabel?: string, closeLabel?: string }} opts
+ * @returns {Promise<void>}
+ */
+export function appShareText({
+  title = "Share summary",
+  message = "",
+  label = "Summary text",
+  text = "",
+  copyLabel = "Copy",
+  closeLabel = "Close",
+} = {}) {
+  const el = ensureRoot();
+  return new Promise((resolve) => {
+    resetOptionalParts(el);
+    resolveFn = () => resolve();
+    el.querySelector(".app-dialog-panel")?.classList.add("is-wide");
+    el.querySelector(".app-dialog-title").textContent = title;
+    const msg = el.querySelector(".app-dialog-message");
+    msg.textContent = message;
+    msg.hidden = !message;
+    el.querySelector(".app-dialog-field").hidden = false;
+    el.querySelector(".app-dialog-label-text").textContent = label;
+    const input = el.querySelector(".app-dialog-input");
+    const select = el.querySelector(".app-dialog-select");
+    const textarea = el.querySelector(".app-dialog-textarea");
+    const st = el.querySelector(".app-dialog-status");
+    if (input) input.hidden = true;
+    if (select) {
+      select.hidden = true;
+      select.innerHTML = "";
+    }
+    if (textarea) {
+      textarea.hidden = false;
+      textarea.readOnly = true;
+      textarea.value = String(text ?? "");
+    }
+    const cancel = el.querySelector(".app-dialog-cancel");
+    const confirmBtn = el.querySelector(".app-dialog-confirm");
+    cancel.hidden = false;
+    cancel.textContent = closeLabel;
+    confirmBtn.textContent = copyLabel;
+    confirmBtn.classList.remove("danger");
+    confirmBtn.classList.add("primary");
+
+    customConfirmAction = async () => {
+      if (st) {
+        st.hidden = false;
+        st.classList.remove("error");
+      }
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(String(text ?? ""));
+          if (st) st.textContent = "Copied to clipboard";
+          return;
+        }
+      } catch {
+        /* fall back to selecting the textarea */
+      }
+      if (textarea) {
+        textarea.focus();
+        textarea.select();
+      }
+      if (st) st.textContent = "Text selected — copy with Ctrl+C / Cmd+C";
+    };
+
+    openModal(el, textarea || confirmBtn);
+    if (textarea) {
+      textarea.select();
+    }
   });
 }
 

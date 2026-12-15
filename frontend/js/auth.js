@@ -1,4 +1,9 @@
 import { api } from "./api.js";
+import {
+  LAST_USERNAME_KEY,
+  classifyPasskeyError,
+  sanitizeStoredUsername,
+} from "./helpers.js";
 
 /** base64url helpers for WebAuthn binary fields */
 function bufferToBase64url(buffer) {
@@ -87,14 +92,16 @@ function prepareCreationOptions(options) {
   return { publicKey: copy };
 }
 
-function prepareRequestOptions(options) {
+function prepareRequestOptions(options, { omitAllowCredentials = false } = {}) {
   const publicKey = options.publicKey || options;
   const copy = structuredClone
     ? structuredClone(publicKey)
     : JSON.parse(JSON.stringify(publicKey));
 
   copy.challenge = base64urlToBuffer(copy.challenge);
-  if (Array.isArray(copy.allowCredentials)) {
+  if (omitAllowCredentials) {
+    delete copy.allowCredentials;
+  } else if (Array.isArray(copy.allowCredentials)) {
     copy.allowCredentials = copy.allowCredentials.map((c) => ({
       ...c,
       id: base64urlToBuffer(c.id),
@@ -148,13 +155,43 @@ export async function registerPasskey(profile) {
   try {
     cred = await navigator.credentials.create(prepareCreationOptions(options));
   } catch (err) {
-    throw new Error(err?.message || "Passkey creation failed or was cancelled");
+    throw new Error(classifyPasskeyError(err, "register"));
   }
-  if (!cred) throw new Error("Passkey creation cancelled");
+  if (!cred) throw new Error(classifyPasskeyError({ name: "NotAllowedError" }, "register"));
 
   return api("/api/auth/register/finish", {
     method: "POST",
     body: credentialToJSON(cred),
+  });
+}
+
+export async function loginPasskeyDiscoverable() {
+  const options = await api("/api/auth/login/discoverable/begin", {
+    method: "POST",
+    body: {},
+  });
+  let assertion;
+  try {
+    assertion = await navigator.credentials.get(
+      prepareRequestOptions(options, { omitAllowCredentials: true })
+    );
+  } catch (err) {
+    const wrapped = new Error(classifyPasskeyError(err, "discoverable"));
+    wrapped.isPasskeyCancel =
+      err?.name === "NotAllowedError" || err?.name === "AbortError";
+    throw wrapped;
+  }
+  if (!assertion) {
+    const wrapped = new Error(
+      classifyPasskeyError({ name: "NotAllowedError" }, "discoverable")
+    );
+    wrapped.isPasskeyCancel = true;
+    throw wrapped;
+  }
+
+  return api("/api/auth/login/discoverable/finish", {
+    method: "POST",
+    body: credentialToJSON(assertion),
   });
 }
 
@@ -167,14 +204,37 @@ export async function loginPasskey(identifier) {
   try {
     assertion = await navigator.credentials.get(prepareRequestOptions(options));
   } catch (err) {
-    throw new Error(err?.message || "Passkey sign-in failed or was cancelled");
+    throw new Error(classifyPasskeyError(err, "username"));
   }
-  if (!assertion) throw new Error("Passkey sign-in cancelled");
+  if (!assertion) {
+    throw new Error(classifyPasskeyError({ name: "NotAllowedError" }, "username"));
+  }
 
   return api("/api/auth/login/finish", {
     method: "POST",
     body: credentialToJSON(assertion),
   });
+}
+
+/** Read the last successfully signed-in username from localStorage (username only). */
+export function readRememberedUsername(storage = globalThis?.localStorage) {
+  try {
+    return sanitizeStoredUsername(storage?.getItem?.(LAST_USERNAME_KEY));
+  } catch {
+    return "";
+  }
+}
+
+/** Remember the last successfully signed-in username in localStorage (never tokens). */
+export function saveRememberedUsername(username, storage = globalThis?.localStorage) {
+  const clean = sanitizeStoredUsername(username);
+  if (!clean) return "";
+  try {
+    storage?.setItem?.(LAST_USERNAME_KEY, clean);
+  } catch {
+    /* ignore storage failures */
+  }
+  return clean;
 }
 
 export async function logout() {

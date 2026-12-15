@@ -2,20 +2,27 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   autoOpenPatientId,
+  buildShareSummaryText,
+  buildSystemTagPackMap,
   calendarDateInput,
   canEditObservation,
   canWriteObservation,
   catalogSignature,
+  classifyPasskeyError,
+  describeRoleChange,
   formatCalendarDate,
   formatNotificationBody,
+  formatPushStatusLine,
   isValidPainSelection,
   localDatetimeToUTCISO,
+  packLabelForTag,
   painBand,
   painLabel,
   painReadoutText,
   parseModeFromUrl,
   parseModeParam,
   runExclusive,
+  sanitizeStoredUsername,
   stripModeQuery,
   toLocalDatetimeMinute,
 } from "../js/helpers.js";
@@ -96,6 +103,121 @@ test("partner helpers", () => {
   assert.equal(canWriteObservation({ can_write: true }), true);
   assert.equal(canWriteObservation({ can_write: false }), false);
   assert.equal(canWriteObservation(null), false);
+});
+
+test("buildShareSummaryText includes all period observations beyond 8 and handles pain_count", () => {
+  const observations = Array.from({ length: 12 }, (_, i) => ({
+    created_at: `2026-12-${String(i + 1).padStart(2, "0")}T12:00:00Z`,
+    author_name: "Jessica",
+    short_notes: `Note number ${i + 1}`,
+  }));
+  const text = buildShareSummaryText(
+    {
+      patient_name: "Tom",
+      since: "2026-12-01T00:00:00Z",
+      since_source: "last_visit",
+      until: "2026-12-15T00:00:00Z",
+      pack_filter_label: "Stenosis / spine",
+      count: 15,
+      pain_count: 12,
+      avg_pain: 4.5,
+      min_pain: 2,
+      max_pain: 8,
+      observation_count: 12,
+      tag_groups: [{ label: "General", tags: [{ key: "left", count: 5 }] }],
+      observations,
+    },
+    (k) => (k === "left" ? "Left" : k),
+    "en-US",
+  );
+  assert.match(text, /L5S1 visit summary — Tom/);
+  assert.match(text, /Focus: Stenosis \/ spine/);
+  assert.match(text, /Pain readings: 12 · Avg pain: 4\.5 · Range: 2–8/);
+  assert.match(text, /General: Left \(5\)/);
+  assert.match(text, /Note number 1\b/);
+  assert.match(text, /Note number 9\b/);
+  assert.match(text, /Note number 12\b/);
+
+  const zeroPain = buildShareSummaryText({
+    patient_name: "Tom",
+    count: 3,
+    pain_count: 0,
+    avg_pain: 0,
+    min_pain: 0,
+    max_pain: 0,
+  });
+  assert.match(zeroPain, /Entries: 3 · No pain readings/);
+  assert.equal(buildShareSummaryText(null), "");
+});
+
+test("sanitizeStoredUsername keeps clean usernames and rejects tokens/whitespace", () => {
+  assert.equal(sanitizeStoredUsername("  Tom  "), "tom");
+  assert.equal(sanitizeStoredUsername("jessica.m"), "jessica.m");
+  assert.equal(sanitizeStoredUsername("Bearer abc123"), "");
+  assert.equal(sanitizeStoredUsername("token:secret"), "");
+  assert.equal(sanitizeStoredUsername(""), "");
+  assert.equal(sanitizeStoredUsername("a".repeat(65)), "");
+});
+
+test("classifyPasskeyError returns calm messages for cancel/NotAllowedError", () => {
+  const err = new Error("The operation either timed out or was not allowed.");
+  err.name = "NotAllowedError";
+  const msg = classifyPasskeyError(err, "discoverable");
+  assert.match(msg, /cancelled|no matching passkey/i);
+  assert.match(msg, /username instead/i);
+
+  const abort = { name: "AbortError", message: "aborted" };
+  assert.match(classifyPasskeyError(abort, "username"), /cancelled/i);
+  assert.match(classifyPasskeyError(abort, "register"), /cancelled/i);
+
+  assert.equal(classifyPasskeyError(new Error("server unavailable"), "discoverable"), "server unavailable");
+});
+
+test("formatPushStatusLine renders per-device on/off and total count", () => {
+  assert.equal(
+    formatPushStatusLine({ enabled: true, subscribed: true, total: 1 }),
+    "This device: on, 1 device total",
+  );
+  assert.equal(
+    formatPushStatusLine({ enabled: true, subscribed: true, total: 3 }),
+    "This device: on, 3 devices total",
+  );
+  assert.equal(
+    formatPushStatusLine({ enabled: true, subscribed: false, total: 2 }),
+    "This device: off, 2 devices total",
+  );
+  assert.equal(
+    formatPushStatusLine({ enabled: true, subscribed: false, subscription_count: 0 }),
+    "This device: off, 0 devices total",
+  );
+  assert.match(formatPushStatusLine({ enabled: false }), /not available/i);
+});
+
+test("buildSystemTagPackMap and packLabelForTag resolve system and custom tag packs", () => {
+  const packs = [
+    { key: "general", label: "General", tag_keys: ["left", "right"] },
+    { key: "heart", label: "Heart", tag_keys: ["bp-high"] },
+  ];
+  const map = buildSystemTagPackMap(packs);
+  assert.equal(packLabelForTag({ key: "bp-high", is_system: true }, packs, map), "Heart");
+  assert.equal(packLabelForTag({ key: "mystery", is_system: true }, packs, map), "Unassigned (More)");
+  assert.equal(packLabelForTag({ key: "custom-a", is_system: false, pack_key: "heart" }, packs, map), "Heart");
+  assert.equal(packLabelForTag({ key: "custom-b", is_system: false, pack_key: null }, packs, map), "None (More)");
+  assert.equal(packLabelForTag({ key: "custom-c", is_system: false, pack_key: "" }, packs, map), "None (More)");
+});
+
+test("describeRoleChange marks admin grant/revoke as danger", () => {
+  const promote = describeRoleChange("Tom", "patient", "admin");
+  assert.equal(promote.variant, "danger");
+  assert.match(promote.title, /Make admin/i);
+
+  const demote = describeRoleChange("Tom", "admin", "patient");
+  assert.equal(demote.variant, "danger");
+  assert.match(demote.title, /Remove admin/i);
+
+  const lateral = describeRoleChange("Jessica", "patient", "partner");
+  assert.equal(lateral.variant, "primary");
+  assert.match(lateral.title, /partner/i);
 });
 
 test("pain helpers handle 0 as Check-in and classify 1-10 bands", () => {

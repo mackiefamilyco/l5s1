@@ -270,21 +270,26 @@ func (h *HealthHandler) ExportLogs(c *gin.Context) {
 		return
 	}
 
+	authorNames := loadAuthorNames(h.DB, logs)
+	tagLabelMap := loadTagLabelMap(h.DB)
+
 	stamp := time.Now().UTC().Format("20060102")
 	if format == "csv" {
 		c.Header("Content-Type", "text/csv; charset=utf-8")
 		c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="l5s1-logs-%s.csv"`, stamp))
 		w := csv.NewWriter(c.Writer)
-		_ = w.Write([]string{"id", "created_at", "pain_level", "short_notes", "tags", "is_observation", "author_id"})
+		_ = w.Write([]string{"id", "created_at", "pain_level", "short_notes", "tags", "is_observation", "author_id", "author_name", "tag_labels"})
 		for _, l := range logs {
 			_ = w.Write([]string{
 				strconv.FormatUint(l.ID, 10),
 				l.CreatedAt.UTC().Format(time.RFC3339),
 				strconv.Itoa(l.PainLevel),
-				l.ShortNotes,
-				l.Tags,
+				neutralizeCSVCell(l.ShortNotes),
+				neutralizeCSVCell(l.Tags),
 				strconv.FormatBool(l.IsObservation),
-				l.AuthorID,
+				neutralizeCSVCell(l.AuthorID),
+				neutralizeCSVCell(authorNames[l.AuthorID]),
+				neutralizeCSVCell(formatTagLabels(l.Tags, tagLabelMap)),
 			})
 		}
 		w.Flush()
@@ -297,14 +302,17 @@ func (h *HealthHandler) ExportLogs(c *gin.Context) {
 		PainLevel     int       `json:"pain_level"`
 		ShortNotes    string    `json:"short_notes"`
 		Tags          string    `json:"tags"`
+		TagLabels     string    `json:"tag_labels,omitempty"`
 		IsObservation bool      `json:"is_observation"`
 		AuthorID      string    `json:"author_id,omitempty"`
+		AuthorName    string    `json:"author_name,omitempty"`
 	}
 	out := make([]row, 0, len(logs))
 	for _, l := range logs {
 		out = append(out, row{
 			ID: l.ID, CreatedAt: l.CreatedAt, PainLevel: l.PainLevel,
-			ShortNotes: l.ShortNotes, Tags: l.Tags, IsObservation: l.IsObservation, AuthorID: l.AuthorID,
+			ShortNotes: l.ShortNotes, Tags: l.Tags, TagLabels: formatTagLabels(l.Tags, tagLabelMap),
+			IsObservation: l.IsObservation, AuthorID: l.AuthorID, AuthorName: authorNames[l.AuthorID],
 		})
 	}
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="l5s1-logs-%s.json"`, stamp))
@@ -378,6 +386,18 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		}
 	}
 
+	// Custom tags assigned to a condition pack via pack_key (include inactive
+	// tags so historical entries remain searchable under their pack focus).
+	customByPack := map[string][]string{}
+	var packAssignedTags []models.Tag
+	if err := h.DB.Select("key", "pack_key").Where("pack_key IS NOT NULL AND pack_key != ?", "").Find(&packAssignedTags).Error; err == nil {
+		for _, t := range packAssignedTags {
+			if t.PackKey != nil && *t.PackKey != "" {
+				customByPack[*t.PackKey] = append(customByPack[*t.PackKey], t.Key)
+			}
+		}
+	}
+
 	// Specialty / pack filter (cardiologist → heart, etc.) — validated before
 	// resolving since_last_visit so a pack-specific last-visit date can be used.
 	packFilter := strings.ToLower(strings.TrimSpace(c.Query("pack")))
@@ -394,6 +414,9 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		}
 		// Allow filter even if pack not currently enabled (history may still have tags)
 		packKeys = packs.TagKeysForPack(packFilter)
+		for _, ck := range customByPack[packFilter] {
+			packKeys[ck] = struct{}{}
+		}
 		packFilterLabel = p.Label
 	}
 
@@ -665,7 +688,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	base["min_pain"] = minP
 	base["max_pain"] = maxP
 	base["tag_counts"] = tagCounts
-	base["tag_groups"] = groupTagCountsByPack(tagCounts, groupEnabled)
+	base["tag_groups"] = groupTagCountsByPack(tagCounts, groupEnabled, customByPack)
 	base["pain_histogram"] = hist
 	base["days_covered"] = int(spanDays + 0.5)
 	base["entries_per_week"] = perWeek
@@ -675,8 +698,9 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	c.JSON(http.StatusOK, base)
 }
 
-// groupTagCountsByPack buckets frequency by enabled packs; leftovers → Other.
-func groupTagCountsByPack(counts map[string]int, enabled []string) []gin.H {
+// groupTagCountsByPack buckets frequency by enabled packs (including custom
+// tags assigned via pack_key); leftovers → Other.
+func groupTagCountsByPack(counts map[string]int, enabled []string, customByPack map[string][]string) []gin.H {
 	if len(counts) == 0 {
 		return []gin.H{}
 	}
@@ -698,11 +722,20 @@ func groupTagCountsByPack(counts map[string]int, enabled []string) []gin.H {
 			Count int
 		}
 		var pairs []pair
-		for _, tk := range p.TagKeys {
+		addKey := func(tk string) {
+			if _, dup := used[tk]; dup {
+				return
+			}
 			if n, ok := counts[tk]; ok && n > 0 {
 				pairs = append(pairs, pair{Key: tk, Count: n})
 				used[tk] = struct{}{}
 			}
+		}
+		for _, tk := range p.TagKeys {
+			addKey(tk)
+		}
+		for _, tk := range customByPack[p.Key] {
+			addKey(tk)
 		}
 		if len(pairs) == 0 {
 			continue

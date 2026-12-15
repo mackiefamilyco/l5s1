@@ -15,6 +15,7 @@ import (
 	"github.com/l5s1/health-registry/internal/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 // Push delivers Web Push notifications to subscribed browsers.
@@ -245,4 +246,20 @@ func (p *Push) CountForUser(userID string) int64 {
 	var n int64
 	_ = p.DB.Model(&models.PushSubscription{}).Where("user_id = ?", userID).Count(&n)
 	return n
+}
+
+// HasSubscription reports whether userID owns an exact match for endpoint.
+// Uses a silent DB session so the secret endpoint URL is never written to logs.
+func (p *Push) HasSubscription(userID, endpoint string) bool {
+	if p == nil || p.DB == nil || userID == "" || endpoint == "" {
+		return false
+	}
+	var n int64
+	silent := p.DB.Session(&gorm.Session{Logger: logger.Discard})
+	if err := silent.Model(&models.PushSubscription{}).
+		Where("user_id = ? AND endpoint = ?", userID, endpoint).
+		Count(&n).Error; err != nil {
+		return false
+	}
+	return n > 0
 }

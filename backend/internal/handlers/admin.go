@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/l5s1/health-registry/internal/database"
 	"github.com/l5s1/health-registry/internal/middleware"
 	"github.com/l5s1/health-registry/internal/models"
+	"github.com/l5s1/health-registry/internal/packs"
 	"github.com/l5s1/health-registry/internal/services"
 	"gorm.io/gorm"
 )
@@ -31,7 +33,10 @@ type AdminHandler struct {
 // Secret-shaped values (VAPID private key, anything *PRIVATE*/*SECRET*/*TOKEN*)
 // are redacted — they live server-side and must not round-trip through the API.
 func (h *AdminHandler) GetConfig(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"config": redactConfig(h.ConfigCache.All())})
+	c.JSON(http.StatusOK, gin.H{
+		"config":        redactConfig(h.ConfigCache.All()),
+		"allow_signups": h.ConfigCache.AllowSignups(),
+	})
 }
 
 const redactedPlaceholder = "[redacted]"
@@ -56,29 +61,82 @@ func sensitiveConfigKey(k string) bool {
 		strings.Contains(u, "PASSWORD")
 }
 
-// PutConfig updates one or more flags (e.g. ALLOW_SIGNUPS).
+// parseConfigBool validates a boolean config flag (JSON bool or "true"/"false").
+func parseConfigBool(raw any) (string, bool) {
+	switch v := raw.(type) {
+	case bool:
+		if v {
+			return "true", true
+		}
+		return "false", true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true":
+			return "true", true
+		case "false":
+			return "false", true
+		default:
+			return "", false
+		}
+	default:
+		return "", false
+	}
+}
+
+// PutConfig updates one or more flags (e.g. ALLOW_SIGNUPS as bool or "true"/"false").
 // PUT /api/admin/config
 func (h *AdminHandler) PutConfig(c *gin.Context) {
-	var req map[string]string
+	var req map[string]any
 	if err := c.ShouldBindJSON(&req); err != nil || len(req) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "expected JSON object of key/value flags"})
 		return
 	}
-	for k, v := range req {
-		k = strings.TrimSpace(k)
+	// Validate all keys before mutating so invalid input never partially applies.
+	validated := make(map[string]string, len(req))
+	for rawKey, rawVal := range req {
+		k := strings.TrimSpace(rawKey)
 		if k == "" {
 			continue
 		}
-		// A redacted placeholder echoed back from GET must never overwrite the real secret.
-		if sensitiveConfigKey(k) && v == redactedPlaceholder {
+		if k == models.ConfigAllowSignups {
+			norm, ok := parseConfigBool(rawVal)
+			if !ok {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "ALLOW_SIGNUPS must be a boolean (true or false)"})
+				return
+			}
+			validated[k] = norm
 			continue
 		}
+		var strVal string
+		switch v := rawVal.(type) {
+		case string:
+			strVal = v
+		case bool:
+			if v {
+				strVal = "true"
+			} else {
+				strVal = "false"
+			}
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "config values must be strings or booleans"})
+			return
+		}
+		// A redacted placeholder echoed back from GET must never overwrite the real secret.
+		if sensitiveConfigKey(k) && strVal == redactedPlaceholder {
+			continue
+		}
+		validated[k] = strVal
+	}
+	for k, v := range validated {
 		if err := h.ConfigCache.Set(k, v); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to set " + k})
 			return
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"config": redactConfig(h.ConfigCache.All())})
+	c.JSON(http.StatusOK, gin.H{
+		"config":        redactConfig(h.ConfigCache.All()),
+		"allow_signups": h.ConfigCache.AllowSignups(),
+	})
 }
 
 // ListUsers returns a table-friendly user list with device counts.
@@ -164,9 +222,19 @@ func (h *AdminHandler) PatchUser(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot lock your own account"})
 		return
 	}
-	if req.Role != nil && *req.Role != models.RoleAdmin && user.ID == actorID {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot demote your own admin role"})
-		return
+	var desiredRole string
+	if req.Role != nil {
+		desiredRole = strings.ToLower(strings.TrimSpace(*req.Role))
+		switch desiredRole {
+		case models.RoleAdmin, models.RolePatient, models.RolePartner:
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "role must be patient, partner, or admin"})
+			return
+		}
+		if desiredRole != models.RoleAdmin && user.ID == actorID {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "cannot demote your own admin role"})
+			return
+		}
 	}
 
 	updates := map[string]interface{}{}
@@ -176,14 +244,8 @@ func (h *AdminHandler) PatchUser(c *gin.Context) {
 	if req.ForceReRegister != nil {
 		updates["force_re_reg"] = *req.ForceReRegister
 	}
-	if req.Role != nil {
-		switch *req.Role {
-		case models.RoleAdmin, models.RolePatient, models.RolePartner:
-			updates["role"] = *req.Role
-		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid role"})
-			return
-		}
+	if desiredRole != "" {
+		updates["role"] = desiredRole
 	}
 	if req.DisplayName != nil {
 		dn := strings.TrimSpace(*req.DisplayName)
@@ -219,7 +281,26 @@ func (h *AdminHandler) PatchUser(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "no updates"})
 		return
 	}
+	demotingAdmin := desiredRole != "" && desiredRole != models.RoleAdmin && user.Role == models.RoleAdmin
+	deactivatingAdmin := req.IsActive != nil && !*req.IsActive && user.Role == models.RoleAdmin
+	var errLastAdminDemote = errors.New("cannot demote the last active admin")
+	var errLastAdminDeactivate = errors.New("cannot deactivate the last active admin")
+
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if (demotingAdmin || deactivatingAdmin) && user.IsActive {
+			var otherActiveAdmins int64
+			if err := tx.Model(&models.User{}).
+				Where("role = ? AND is_active = ? AND id != ?", models.RoleAdmin, true, user.ID).
+				Count(&otherActiveAdmins).Error; err != nil {
+				return err
+			}
+			if otherActiveAdmins == 0 {
+				if demotingAdmin {
+					return errLastAdminDemote
+				}
+				return errLastAdminDeactivate
+			}
+		}
 		if req.ForceReRegister != nil && *req.ForceReRegister {
 			if err := tx.Where("user_id = ?", user.ID).Delete(&models.Credential{}).Error; err != nil {
 				return err
@@ -228,6 +309,10 @@ func (h *AdminHandler) PatchUser(c *gin.Context) {
 		return tx.Model(&user).Updates(updates).Error
 	})
 	if err != nil {
+		if errors.Is(err, errLastAdminDemote) || errors.Is(err, errLastAdminDeactivate) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		if req.ForceReRegister != nil && *req.ForceReRegister {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not clear credentials"})
 			return
@@ -451,6 +536,11 @@ func (h *AdminHandler) ListTagsAdmin(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "list tags failed"})
 		return
 	}
+	usage, err := countAllTagUsage(h.DB)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "count tag usage failed"})
+		return
+	}
 	type row struct {
 		models.Tag
 		UsageCount int  `json:"usage_count"`
@@ -458,22 +548,55 @@ func (h *AdminHandler) ListTagsAdmin(c *gin.Context) {
 	}
 	out := make([]row, 0, len(tags))
 	for _, t := range tags {
-		n := countTagUsage(h.DB, t.Key)
 		out = append(out, row{
 			Tag:        t,
-			UsageCount: n,
+			UsageCount: usage[t.Key],
 			CanDelete:  !t.IsSystem,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"tags": out})
 }
 
+// optionalString distinguishes an omitted JSON field from an explicit null or string.
+type optionalString struct {
+	Set   bool
+	Value *string
+}
+
+func (o *optionalString) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if string(data) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	o.Value = &s
+	return nil
+}
+
+// validateTagPackKey normalizes an optional pack_key for custom tags.
+// Empty string clears the pack (nil, true); non-empty values must match packs.Catalog().
+func validateTagPackKey(raw string) (*string, bool) {
+	k := strings.ToLower(strings.TrimSpace(raw))
+	if k == "" {
+		return nil, true
+	}
+	if _, ok := packs.ByKey(k); !ok {
+		return nil, false
+	}
+	return &k, true
+}
+
 // CreateTag POST /api/admin/tags — custom (non-system) tags only
 func (h *AdminHandler) CreateTag(c *gin.Context) {
 	var req struct {
-		Key       string `json:"key"`
-		Label     string `json:"label"`
-		SortOrder int    `json:"sort_order"`
+		Key       string  `json:"key"`
+		Label     string  `json:"label"`
+		SortOrder int     `json:"sort_order"`
+		PackKey   *string `json:"pack_key"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
@@ -493,6 +616,15 @@ func (h *AdminHandler) CreateTag(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "that key is reserved for a default system tag"})
 		return
 	}
+	var packKey *string
+	if req.PackKey != nil {
+		pk, ok := validateTagPackKey(*req.PackKey)
+		if !ok {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pack_key"})
+			return
+		}
+		packKey = pk
+	}
 	sortOrder := req.SortOrder
 	if sortOrder == 0 {
 		var maxOrd int
@@ -505,6 +637,7 @@ func (h *AdminHandler) CreateTag(c *gin.Context) {
 		SortOrder: sortOrder,
 		IsActive:  true,
 		IsSystem:  false,
+		PackKey:   packKey,
 		CreatedAt: time.Now().UTC(),
 	}
 	if err := h.DB.Create(&tag).Error; err != nil {
@@ -514,7 +647,7 @@ func (h *AdminHandler) CreateTag(c *gin.Context) {
 	c.JSON(http.StatusCreated, tag)
 }
 
-// PatchTag PATCH /api/admin/tags/:id — enable/disable, rename; system keys immutable
+// PatchTag PATCH /api/admin/tags/:id — enable/disable, rename, set pack; system keys/packs immutable
 func (h *AdminHandler) PatchTag(c *gin.Context) {
 	id := c.Param("id")
 	var tag models.Tag
@@ -523,10 +656,11 @@ func (h *AdminHandler) PatchTag(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Key       *string `json:"key"`
-		Label     *string `json:"label"`
-		SortOrder *int    `json:"sort_order"`
-		IsActive  *bool   `json:"is_active"`
+		Key       *string        `json:"key"`
+		Label     *string        `json:"label"`
+		SortOrder *int           `json:"sort_order"`
+		IsActive  *bool          `json:"is_active"`
+		PackKey   optionalString `json:"pack_key"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
@@ -556,6 +690,26 @@ func (h *AdminHandler) PatchTag(c *gin.Context) {
 			return
 		}
 		updates["key"] = k
+	}
+	if req.PackKey.Set {
+		if tag.IsSystem {
+			c.JSON(http.StatusForbidden, gin.H{"error": "cannot change pack of a default system tag"})
+			return
+		}
+		if req.PackKey.Value == nil {
+			updates["pack_key"] = nil
+		} else {
+			pk, ok := validateTagPackKey(*req.PackKey.Value)
+			if !ok {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pack_key"})
+				return
+			}
+			if pk == nil {
+				updates["pack_key"] = nil
+			} else {
+				updates["pack_key"] = *pk
+			}
+		}
 	}
 	if req.SortOrder != nil {
 		updates["sort_order"] = *req.SortOrder
@@ -665,6 +819,43 @@ func (h *AdminHandler) DeleteTag(c *gin.Context) {
 		"replaced_with":  replaceKey,
 		"logs_rewritten": usage,
 	})
+}
+
+// countAllTagUsage scans health_logs.tags once and returns the number of log
+// rows containing each CSV tag key (deduplicating repeated keys within one row).
+func countAllTagUsage(db *gorm.DB) (map[string]int, error) {
+	counts := map[string]int{}
+	rows, err := db.Model(&models.HealthLog{}).
+		Select("tags").
+		Where("tags IS NOT NULL AND tags != ?", "").
+		Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		seen := map[string]struct{}{}
+		for _, p := range strings.Split(raw, ",") {
+			tok := strings.TrimSpace(p)
+			if tok == "" {
+				continue
+			}
+			if _, dup := seen[tok]; dup {
+				continue
+			}
+			seen[tok] = struct{}{}
+			counts[tok]++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return counts, nil
 }
 
 // countTagUsage counts health_logs rows that include key as a whole CSV token.

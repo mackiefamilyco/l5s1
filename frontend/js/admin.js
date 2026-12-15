@@ -1,18 +1,102 @@
+import { bindTablistKeyboard } from "./a11y.js";
 import { api } from "./api.js";
 import { appConfirm, appPrompt, appSelect } from "./dialog.js";
-import { runExclusive } from "./helpers.js";
+import {
+  buildSystemTagPackMap,
+  describeRoleChange,
+  packLabelForTag,
+  runExclusive,
+} from "./helpers.js";
+import { invalidateTagCatalog } from "./tags.js";
+
+let packsCache = [];
+let systemPackMap = new Map();
+const configState = { busy: false };
 
 export function initAdmin() {
+  const tablist = document.querySelector(".admin-tabs");
   document.querySelectorAll(".admin-tab").forEach((t) => {
     t.addEventListener("click", () => setAdminTab(t.dataset.adminTab));
   });
+  bindTablistKeyboard(tablist, (tab) => setAdminTab(tab.dataset.adminTab));
+  document.getElementById("btn-allow-signups")?.addEventListener("click", toggleAllowSignups);
   document.getElementById("btn-admin-backup")?.addEventListener("click", downloadBackup);
   document.getElementById("btn-create-invite")?.addEventListener("click", createInvite);
   document.getElementById("btn-create-tag")?.addEventListener("click", createTag);
   document.getElementById("btn-tags-recommended")?.addEventListener("click", applyRecommendedTagOrder);
   document.getElementById("admin-users-list")?.addEventListener("click", onUsersClick);
+  document.getElementById("admin-users-list")?.addEventListener("change", onUsersChange);
   document.getElementById("admin-invites-list")?.addEventListener("click", onInvitesClick);
   document.getElementById("admin-tags-list")?.addEventListener("click", onTagsClick);
+  document.getElementById("admin-tags-list")?.addEventListener("change", onTagsChange);
+}
+
+function setAllowSignupsUI(enabled) {
+  const btn = document.getElementById("btn-allow-signups");
+  const label = document.getElementById("allow-signups-state");
+  const on = Boolean(enabled);
+  if (btn) {
+    btn.setAttribute("aria-checked", on ? "true" : "false");
+    btn.classList.toggle("is-on", on);
+  }
+  if (label) {
+    label.textContent = on ? "On" : "Off";
+  }
+}
+
+async function loadConfig() {
+  const st = document.getElementById("admin-config-status");
+  try {
+    // Only inspect the boolean allow_signups flag; never render secret config values.
+    const data = await api("/api/admin/config");
+    setAllowSignupsUI(Boolean(data?.allow_signups));
+    if (st) {
+      st.textContent = "";
+      st.classList.remove("error");
+    }
+  } catch (err) {
+    if (st) {
+      st.textContent = err.message || "Could not load instance settings";
+      st.classList.add("error");
+    }
+  }
+}
+
+async function toggleAllowSignups() {
+  const btn = document.getElementById("btn-allow-signups");
+  const st = document.getElementById("admin-config-status");
+  if (!btn) return;
+  await runExclusive(configState, async () => {
+    const prev = btn.getAttribute("aria-checked") === "true";
+    const next = !prev;
+    btn.disabled = true;
+    setAllowSignupsUI(next);
+    if (st) {
+      st.textContent = "Saving…";
+      st.classList.remove("error");
+    }
+    try {
+      const data = await api("/api/admin/config", {
+        method: "PUT",
+        body: { ALLOW_SIGNUPS: next },
+      });
+      const actual = Boolean(data?.allow_signups);
+      setAllowSignupsUI(actual);
+      if (st) {
+        st.textContent = actual
+          ? "ALLOW_SIGNUPS is ON — turn it back off once the account has a passkey."
+          : "ALLOW_SIGNUPS is OFF.";
+      }
+    } catch (err) {
+      setAllowSignupsUI(prev);
+      if (st) {
+        st.textContent = err.message || "Could not update ALLOW_SIGNUPS";
+        st.classList.add("error");
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
 }
 
 const backupState = { busy: false };
@@ -62,12 +146,15 @@ async function downloadBackup() {
 }
 
 export async function refreshAdmin() {
-  await Promise.all([loadUsers(), loadInvites(), loadTagsAdmin()]);
+  await Promise.all([loadConfig(), loadUsers(), loadInvites(), loadTagsAdmin()]);
 }
 
 function setAdminTab(which) {
   document.querySelectorAll(".admin-tab").forEach((t) => {
-    t.classList.toggle("active", t.dataset.adminTab === which);
+    const on = t.dataset.adminTab === which;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.setAttribute("tabindex", on ? "0" : "-1");
   });
   document.getElementById("admin-panel-users").hidden = which !== "users";
   document.getElementById("admin-panel-invites").hidden = which !== "invites";
@@ -97,10 +184,15 @@ async function loadUsers() {
             : u.role === "partner"
               ? `<span class="badge role-partner">partner</span>`
               : `<span class="badge role-patient">patient</span>`;
-        const makeAdminBtn =
-          u.role === "admin"
-            ? `<button type="button" class="ghost" data-action="role-patient">Remove admin</button>`
-            : `<button type="button" class="secondary" data-action="role-admin">Make admin</button>`;
+        const roleSelect = `
+          <label class="admin-role-field">
+            <span>Role</span>
+            <select class="admin-role-select" data-action="change-role" aria-label="Role for @${esc(u.username || u.display_name || "user")}">
+              <option value="patient"${u.role === "patient" ? " selected" : ""}>Patient</option>
+              <option value="partner"${u.role === "partner" ? " selected" : ""}>Partner</option>
+              <option value="admin"${u.role === "admin" ? " selected" : ""}>Admin</option>
+            </select>
+          </label>`;
         const devices = u.devices || [];
         const deviceList =
           devices.length === 0
@@ -124,11 +216,9 @@ async function loadUsers() {
           <h4>${esc(u.display_name || u.username)} ${status} ${roleBadge}</h4>
           <div class="meta">@${esc(u.username)} · ${esc(u.email || "no email")} · ${u.device_count} passkey(s)</div>
           <div class="actions">
+            ${roleSelect}
             <button type="button" class="secondary" data-action="edit-email">Edit email</button>
             <button type="button" class="secondary" data-action="toggle-lock">${lockLabel}</button>
-            ${makeAdminBtn}
-            <button type="button" class="ghost" data-action="role-patient">Set patient</button>
-            <button type="button" class="ghost" data-action="role-partner">Set partner</button>
             <button type="button" class="ghost" data-action="force-rereg">Wipe all passkeys</button>
           </div>
           <div class="admin-devices">
@@ -226,35 +316,6 @@ async function onUsersClick(e) {
     });
     if (!ok) return;
     body = { force_re_register: true };
-  } else if (action === "role-patient") {
-    const wasAdmin = card.dataset.role === "admin";
-    const ok = await appConfirm({
-      title: wasAdmin ? "Remove admin access?" : "Set as patient?",
-      message: wasAdmin
-        ? `${who} will lose admin access to users, invites, and tags.`
-        : `${who} will be set to the patient role.`,
-      confirmLabel: wasAdmin ? "Remove admin" : "Set patient",
-      variant: wasAdmin ? "danger" : "primary",
-    });
-    if (!ok) return;
-    body = { role: "patient" };
-  } else if (action === "role-partner") {
-    const ok = await appConfirm({
-      title: "Set as partner?",
-      message: `${who} will be set to the partner role (care observation).`,
-      confirmLabel: "Set partner",
-    });
-    if (!ok) return;
-    body = { role: "partner" };
-  } else if (action === "role-admin") {
-    const ok = await appConfirm({
-      title: "Make admin?",
-      message: `${who} will get full admin access: manage users, invites, tags, and lock accounts.`,
-      confirmLabel: "Make admin",
-      variant: "danger",
-    });
-    if (!ok) return;
-    body = { role: "admin" };
   }
   if (!body) return;
   btn.disabled = true;
@@ -262,8 +323,6 @@ async function onUsersClick(e) {
     await api(`/api/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body });
     if (st) {
       if (action === "edit-email") st.textContent = body.email ? `Email set to ${body.email}` : "Email cleared";
-      else if (action === "role-admin") st.textContent = "User is now an admin";
-      else if (action === "role-patient" && card.dataset.role === "admin") st.textContent = "Admin role removed";
       else if (action === "toggle-lock") st.textContent = body.is_active ? "Account unlocked" : "Account locked";
       else if (action === "force-rereg") st.textContent = "All passkeys wiped";
       else st.textContent = "User updated";
@@ -276,6 +335,44 @@ async function onUsersClick(e) {
     }
   } finally {
     btn.disabled = false;
+  }
+}
+
+async function onUsersChange(e) {
+  const select = e.target.closest('select[data-action="change-role"]');
+  const card = e.target.closest(".admin-card");
+  if (!select || !card) return;
+  const id = card.dataset.userId;
+  const prevRole = card.dataset.role || "patient";
+  const nextRole = select.value;
+  if (!nextRole || nextRole === prevRole) return;
+  const who = card.querySelector("h4")?.textContent?.replace(/\s+/g, " ").trim() || "this user";
+  const st = document.getElementById("admin-users-status");
+  st?.classList.remove("error");
+
+  const ok = await appConfirm(describeRoleChange(who, prevRole, nextRole));
+  if (!ok) {
+    select.value = prevRole;
+    return;
+  }
+  select.disabled = true;
+  try {
+    await api(`/api/admin/users/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: { role: nextRole },
+    });
+    if (st) {
+      st.textContent = `Updated @${card.dataset.username || "user"} to ${nextRole}`;
+    }
+    await loadUsers();
+  } catch (err) {
+    select.value = prevRole;
+    if (st) {
+      st.textContent = err.message || "Role update failed";
+      st.classList.add("error");
+    }
+  } finally {
+    select.disabled = false;
   }
 }
 
@@ -393,12 +490,37 @@ async function onInvitesClick(e) {
   }
 }
 
+function packOptionsHTML(selectedKey = "") {
+  const current = String(selectedKey || "");
+  const opts = [`<option value=""${current === "" ? " selected" : ""}>None (More)</option>`];
+  for (const p of packsCache) {
+    opts.push(
+      `<option value="${esc(p.key)}"${current === p.key ? " selected" : ""}>${esc(p.label || p.key)}</option>`
+    );
+  }
+  return opts.join("");
+}
+
+function populateCreateTagPackSelect() {
+  const sel = document.getElementById("tag-pack");
+  if (!sel) return;
+  const current = sel.value || "";
+  sel.innerHTML = packOptionsHTML(current);
+}
+
 async function loadTagsAdmin() {
   const box = document.getElementById("admin-tags-list");
   const st = document.getElementById("admin-tags-status");
   if (!box) return;
   try {
-    const data = await api("/api/admin/tags");
+    const [data, packsData] = await Promise.all([
+      api("/api/admin/tags"),
+      api("/api/packs").catch(() => ({ packs: [] })),
+    ]);
+    packsCache = packsData?.packs || [];
+    systemPackMap = buildSystemTagPackMap(packsCache);
+    populateCreateTagPackSelect();
+
     const tags = data.tags || [];
     if (!tags.length) {
       box.innerHTML = `<p class="empty-state">No tags</p>`;
@@ -414,21 +536,31 @@ async function loadTagsAdmin() {
           t.usage_count > 0
             ? ` · ${t.usage_count} log${t.usage_count === 1 ? "" : "s"}`
             : "";
+        const packLabel = packLabelForTag(t, packsCache, systemPackMap);
+        const packControl = t.is_system
+          ? `<div class="admin-pack-readonly"><span class="badge-pack">Pack: ${esc(packLabel)}</span></div>`
+          : `<label class="admin-pack-field">
+              <span>Pack</span>
+              <select class="admin-pack-select" data-action="tag-pack" aria-label="Condition pack for ${esc(t.label)}">
+                ${packOptionsHTML(t.pack_key || "")}
+              </select>
+            </label>`;
         // Default (system) tags: no Delete control at all — only Enable/Disable
         const delBtn =
           t.can_delete && !t.is_system
             ? `<button type="button" class="ghost" data-action="delete">Delete</button>`
             : "";
         return `
-        <div class="admin-card" data-tag-id="${esc(t.id)}" data-tag-key="${esc(t.key)}" data-tag-label="${esc(t.label)}" data-is-system="${t.is_system ? "1" : "0"}" data-usage="${t.usage_count || 0}">
+        <div class="admin-card" data-tag-id="${esc(t.id)}" data-tag-key="${esc(t.key)}" data-tag-label="${esc(t.label)}" data-is-system="${t.is_system ? "1" : "0"}" data-pack-key="${esc(t.pack_key || "")}" data-usage="${t.usage_count || 0}">
           <div class="tag-row-head">
             <span class="tag-pos">${i + 1}</span>
             <h4>${esc(t.label)} ${onOff} ${sys}</h4>
           </div>
           <div class="meta">key: ${esc(t.key)}${usage}${t.is_system ? " · system catalog (not deletable)" : ""}</div>
+          ${packControl}
           <div class="actions">
-            <button type="button" class="secondary" data-action="up" title="Move up">↑</button>
-            <button type="button" class="secondary" data-action="down" title="Move down">↓</button>
+            <button type="button" class="secondary" data-action="up" title="Move up" aria-label="Move ${esc(t.label)} up">↑</button>
+            <button type="button" class="secondary" data-action="down" title="Move down" aria-label="Move ${esc(t.label)} down">↓</button>
             <button type="button" class="ghost" data-action="rename">Rename</button>
             <button type="button" class="ghost" data-action="toggle">${t.is_active ? "Disable" : "Enable"}</button>
             ${delBtn}
@@ -456,6 +588,7 @@ async function applyRecommendedTagOrder() {
   st?.classList.remove("error");
   try {
     await api("/api/admin/tags/apply-recommended", { method: "POST", body: {} });
+    invalidateTagCatalog();
     if (st) st.textContent = "Recommended order applied";
     await loadTagsAdmin();
   } catch (err) {
@@ -472,6 +605,8 @@ async function createTag() {
   st?.classList.remove("error");
   const label = document.getElementById("tag-label")?.value.trim() || "";
   const key = document.getElementById("tag-key")?.value.trim() || "";
+  const packSel = document.getElementById("tag-pack");
+  const packKey = packSel ? packSel.value.trim() : "";
   if (!label) {
     if (st) {
       st.textContent = "Label required";
@@ -481,10 +616,14 @@ async function createTag() {
   }
   if (btn) btn.disabled = true;
   try {
-    await api("/api/admin/tags", { method: "POST", body: { label, key } });
+    const body = { label, key };
+    if (packKey) body.pack_key = packKey;
+    await api("/api/admin/tags", { method: "POST", body });
+    invalidateTagCatalog();
     if (st) st.textContent = "Tag created";
     document.getElementById("tag-label").value = "";
     document.getElementById("tag-key").value = "";
+    if (packSel) packSel.value = "";
     await loadTagsAdmin();
   } catch (err) {
     if (st) {
@@ -547,12 +686,52 @@ async function onTagsClick(e) {
       }
       await deleteCustomTag(id, card.dataset.tagLabel || "this tag", st);
     }
+    invalidateTagCatalog();
     await loadTagsAdmin();
   } catch (err) {
     if (st) {
       st.textContent = err.message || "Action failed";
       st.classList.add("error");
     }
+  }
+}
+
+async function onTagsChange(e) {
+  const select = e.target.closest('select[data-action="tag-pack"]');
+  const card = e.target.closest(".admin-card");
+  if (!select || !card) return;
+  const id = card.dataset.tagId;
+  const label = card.dataset.tagLabel || "tag";
+  const prevPack = card.dataset.packKey || "";
+  const nextPack = select.value.trim();
+  const st = document.getElementById("admin-tags-status");
+  st?.classList.remove("error");
+
+  select.disabled = true;
+  try {
+    await api(`/api/admin/tags/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: { pack_key: nextPack || null },
+    });
+    card.dataset.packKey = nextPack;
+    invalidateTagCatalog();
+    if (st) {
+      const packName = packLabelForTag(
+        { is_system: false, pack_key: nextPack || null },
+        packsCache,
+        systemPackMap
+      );
+      st.textContent = `Set pack for “${label}” to ${packName}`;
+    }
+    await loadTagsAdmin();
+  } catch (err) {
+    select.value = prevPack;
+    if (st) {
+      st.textContent = err.message || "Could not update tag pack";
+      st.classList.add("error");
+    }
+  } finally {
+    select.disabled = false;
   }
 }
 
