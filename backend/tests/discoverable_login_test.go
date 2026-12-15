@@ -37,10 +37,11 @@ func makeTestPasskey(t *testing.T, userID string, device string) testPasskey {
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 
-	xBytes := make([]byte, 32)
-	yBytes := make([]byte, 32)
-	priv.PublicKey.X.FillBytes(xBytes)
-	priv.PublicKey.Y.FillBytes(yBytes)
+	pubBytes, err := priv.PublicKey.Bytes()
+	require.NoError(t, err)
+	require.Len(t, pubBytes, 65) // uncompressed SEC1: 0x04 || X(32) || Y(32)
+	xBytes := pubBytes[1:33]
+	yBytes := pubBytes[33:65]
 
 	coseKey := webauthncose.EC2PublicKeyData{
 		PublicKeyData: webauthncose.PublicKeyData{
