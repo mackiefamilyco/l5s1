@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { detectDeviceLabel, formatCodeDisplay, me, registerPasskey, updateProfile } from "./auth.js";
 import { appConfirm } from "./dialog.js";
+import { formatPushStatusLine } from "./helpers.js";
 import { invalidateTagCatalog } from "./tags.js";
 import { disablePush, enablePush, getPushStatus, isPushSupported } from "./push.js";
 import { readThemePreference, setThemePreference } from "./theme.js";
@@ -170,18 +171,15 @@ async function refreshPushStatus() {
   }
   try {
     const st = await getPushStatus();
+    line.textContent = formatPushStatusLine(st);
     if (!st.enabled) {
-      line.textContent = "Push is not available on the server right now.";
       if (btnOn) btnOn.disabled = true;
+      if (btnOff) btnOff.disabled = true;
       return;
     }
-    if (st.subscribed) {
-      line.textContent = `Push is on for this account (${st.subscription_count || 1} device${st.subscription_count > 1 ? "s" : ""}).`;
-    } else {
-      line.textContent = "Push is available — enable on this phone so you get alerts when away.";
-    }
-    if (btnOn) btnOn.disabled = false;
-    if (btnOff) btnOff.disabled = !st.subscribed;
+    const thisDeviceOn = Boolean(st.subscribed);
+    if (btnOn) btnOn.disabled = thisDeviceOn;
+    if (btnOff) btnOff.disabled = !thisDeviceOn;
   } catch {
     line.textContent = "Could not check push status.";
   }

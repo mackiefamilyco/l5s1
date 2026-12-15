@@ -2,10 +2,13 @@ import { bindTablistKeyboard } from "./a11y.js";
 import {
   detectDeviceLabel,
   loginPasskey,
+  loginPasskeyDiscoverable,
   logout,
   me,
   normalizeCode,
+  readRememberedUsername,
   registerPasskey,
+  saveRememberedUsername,
 } from "./auth.js";
 import { initPatient, loadTags, refreshLogs, resetPatientForm } from "./patient.js";
 import { initPartner, refreshPartner } from "./partner.js";
@@ -127,6 +130,29 @@ function lockToAuth(msg = "", isError = false) {
   if (st && msg) {
     st.textContent = msg;
     st.classList.toggle("error", isError);
+  }
+  prefillRememberedUsername();
+}
+
+function prefillRememberedUsername() {
+  const remembered = readRememberedUsername();
+  const input = document.getElementById("login-identifier");
+  if (remembered && input && !input.value.trim()) {
+    input.value = remembered;
+  }
+}
+
+function setUsernameFallbackOpen(open) {
+  const box = document.getElementById("username-login-box");
+  const toggle = document.getElementById("btn-toggle-username-login");
+  if (box) box.hidden = !open;
+  if (toggle) {
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    toggle.textContent = open ? "Hide username sign-in" : "Use my username instead";
+  }
+  if (open) {
+    prefillRememberedUsername();
+    document.getElementById("login-identifier")?.focus();
   }
 }
 
@@ -320,9 +346,11 @@ function authStatusEl() {
 }
 
 function setAuthBusy(busy) {
+  const discoverable = document.getElementById("btn-login-discoverable");
   const login = document.getElementById("btn-login");
   const reg = document.getElementById("btn-register");
   const link = document.getElementById("btn-link-device");
+  if (discoverable) discoverable.disabled = busy;
   if (login) login.disabled = busy;
   if (reg) reg.disabled = busy;
   if (link) link.disabled = busy;
@@ -397,6 +425,7 @@ document.getElementById("btn-register")?.addEventListener("click", async () => {
       device_type: detectDeviceLabel(),
     });
     currentUser = await me();
+    saveRememberedUsername(currentUser?.username || username);
     st.textContent = "Account ready";
     showApp();
   } catch (err) {
@@ -431,6 +460,7 @@ document.getElementById("btn-link-device")?.addEventListener("click", async () =
       device_type: detectDeviceLabel(),
     });
     currentUser = await me();
+    saveRememberedUsername(currentUser?.username || username);
     st.textContent = "Device linked — you’re signed in";
     showApp();
   } catch (err) {
@@ -441,7 +471,31 @@ document.getElementById("btn-link-device")?.addEventListener("click", async () =
   }
 });
 
-document.getElementById("btn-login")?.addEventListener("click", async () => {
+document.getElementById("btn-toggle-username-login")?.addEventListener("click", () => {
+  const box = document.getElementById("username-login-box");
+  setUsernameFallbackOpen(Boolean(box?.hidden));
+});
+
+document.getElementById("btn-login-discoverable")?.addEventListener("click", async () => {
+  const st = authStatusEl();
+  st.classList.remove("error");
+  setAuthBusy(true);
+  st.textContent = "Waiting for passkey…";
+  try {
+    await loginPasskeyDiscoverable();
+    currentUser = await me();
+    saveRememberedUsername(currentUser?.username);
+    st.textContent = "Signed in";
+    showApp();
+  } catch (err) {
+    st.textContent = friendlyAuthError(err);
+    st.classList.add("error");
+  } finally {
+    setAuthBusy(false);
+  }
+});
+
+async function submitUsernameLogin() {
   const identifier = document.getElementById("login-identifier").value.trim();
   const st = authStatusEl();
   st.classList.remove("error");
@@ -455,6 +509,7 @@ document.getElementById("btn-login")?.addEventListener("click", async () => {
   try {
     await loginPasskey(identifier);
     currentUser = await me();
+    saveRememberedUsername(currentUser?.username);
     st.textContent = "Signed in";
     showApp();
   } catch (err) {
@@ -462,6 +517,14 @@ document.getElementById("btn-login")?.addEventListener("click", async () => {
     st.classList.add("error");
   } finally {
     setAuthBusy(false);
+  }
+}
+
+document.getElementById("btn-login")?.addEventListener("click", submitUsernameLogin);
+document.getElementById("login-identifier")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submitUsernameLogin();
   }
 });
 
@@ -516,6 +579,7 @@ navigator.serviceWorker?.addEventListener("message", (e) => {
 (async () => {
   try {
     currentUser = await me();
+    saveRememberedUsername(currentUser?.username);
     showApp();
   } catch {
     lockToAuth();

@@ -480,3 +480,24 @@ button.primary {
     -webkit-print-color-adjust: exact;
   }
 }
+
+/* ——— Discoverable sign-in + username fallback ——— */
+.auth-fallback-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.75rem;
+}
+
+.auth-fallback-toggle {
+  width: 100%;
+}
+
+.auth-username-box {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.auth-username-box[hidden] {
+  display: none !important;
+}

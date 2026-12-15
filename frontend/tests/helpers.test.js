@@ -6,10 +6,13 @@ import {
   calendarDateInput,
   canWriteObservation,
   catalogSignature,
+  classifyPasskeyError,
   formatCalendarDate,
+  formatPushStatusLine,
   parseModeFromUrl,
   parseModeParam,
   runExclusive,
+  sanitizeStoredUsername,
   stripModeQuery,
 } from "../js/helpers.js";
 
@@ -122,4 +125,47 @@ test("buildShareSummaryText includes all period observations beyond 8", () => {
   assert.match(text, /Note number 9\b/);
   assert.match(text, /Note number 12\b/);
   assert.equal(buildShareSummaryText(null), "");
+});
+
+test("sanitizeStoredUsername keeps clean usernames and rejects tokens/whitespace", () => {
+  assert.equal(sanitizeStoredUsername("  Tom  "), "tom");
+  assert.equal(sanitizeStoredUsername("jessica.m"), "jessica.m");
+  assert.equal(sanitizeStoredUsername("Bearer abc123"), "");
+  assert.equal(sanitizeStoredUsername("token:secret"), "");
+  assert.equal(sanitizeStoredUsername(""), "");
+  assert.equal(sanitizeStoredUsername("a".repeat(65)), "");
+});
+
+test("classifyPasskeyError returns calm messages for cancel/NotAllowedError", () => {
+  const err = new Error("The operation either timed out or was not allowed.");
+  err.name = "NotAllowedError";
+  const msg = classifyPasskeyError(err, "discoverable");
+  assert.match(msg, /cancelled|no matching passkey/i);
+  assert.match(msg, /username instead/i);
+
+  const abort = { name: "AbortError", message: "aborted" };
+  assert.match(classifyPasskeyError(abort, "username"), /cancelled/i);
+  assert.match(classifyPasskeyError(abort, "register"), /cancelled/i);
+
+  assert.equal(classifyPasskeyError(new Error("server unavailable"), "discoverable"), "server unavailable");
+});
+
+test("formatPushStatusLine renders per-device on/off and total count", () => {
+  assert.equal(
+    formatPushStatusLine({ enabled: true, subscribed: true, total: 1 }),
+    "This device: on, 1 device total",
+  );
+  assert.equal(
+    formatPushStatusLine({ enabled: true, subscribed: true, total: 3 }),
+    "This device: on, 3 devices total",
+  );
+  assert.equal(
+    formatPushStatusLine({ enabled: true, subscribed: false, total: 2 }),
+    "This device: off, 2 devices total",
+  );
+  assert.equal(
+    formatPushStatusLine({ enabled: true, subscribed: false, subscription_count: 0 }),
+    "This device: off, 0 devices total",
+  );
+  assert.match(formatPushStatusLine({ enabled: false }), /not available/i);
 });

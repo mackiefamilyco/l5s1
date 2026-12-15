@@ -10,11 +10,34 @@ export async function isPushSupported() {
   );
 }
 
+async function currentSubscriptionEndpoint() {
+  if (!(await isPushSupported())) return "";
+  try {
+    const readyReg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]);
+    if (!readyReg?.pushManager) return "";
+    const sub = await readyReg.pushManager.getSubscription();
+    return sub?.endpoint || "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Query per-device Web Push status via POST /api/push/status { endpoint }.
+ * Returns whether THIS device is subscribed plus total subscribed devices.
+ */
 export async function getPushStatus() {
   try {
-    return await api("/api/push/status");
+    const endpoint = await currentSubscriptionEndpoint();
+    return await api("/api/push/status", {
+      method: "POST",
+      body: { endpoint },
+    });
   } catch {
-    return { enabled: false, subscribed: false, subscription_count: 0 };
+    return { enabled: false, subscribed: false, total: 0, subscription_count: 0 };
   }
 }
 

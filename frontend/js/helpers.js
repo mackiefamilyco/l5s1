@@ -132,3 +132,55 @@ export function buildShareSummaryText(data, labelForTag = (k) => k, locale) {
   }
   return lines.join("\n");
 }
+
+export const LAST_USERNAME_KEY = "l5s1-last-username";
+
+/**
+ * Sanitize a username before storing or reading from localStorage.
+ * Stores username only — rejects whitespace, control chars, or token-like strings.
+ */
+export function sanitizeStoredUsername(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s || s.length > 64) return "";
+  if (/[\s\u0000-\u001f\u007f:]/.test(s)) return "";
+  return s;
+}
+
+/**
+ * Turn WebAuthn DOMExceptions (especially NotAllowedError / cancel) into a
+ * calm, user-friendly message.
+ * @param {unknown} err
+ * @param {"discoverable"|"username"|"register"} mode
+ */
+export function classifyPasskeyError(err, mode = "discoverable") {
+  const name = String(err?.name || "");
+  const msg = String(err?.message || "");
+  const cancelled =
+    name === "NotAllowedError" ||
+    name === "AbortError" ||
+    /notallowed|abort|cancel|timed out|operation either timed out/i.test(msg);
+  if (cancelled) {
+    if (mode === "discoverable") {
+      return "Passkey sign-in was cancelled or no matching passkey was found on this device. Try again or use your username instead.";
+    }
+    if (mode === "register") {
+      return "Passkey setup was cancelled. Try again when you’re ready.";
+    }
+    return "Passkey sign-in was cancelled or did not match. Try again.";
+  }
+  return msg || "Passkey action failed";
+}
+
+/**
+ * Format the per-device push status line for Profile.
+ * @param {{ enabled?: boolean, subscribed?: boolean, total?: number, subscription_count?: number } | null} status
+ */
+export function formatPushStatusLine(status) {
+  if (!status || !status.enabled) {
+    return "Push is not available on the server right now.";
+  }
+  const total = Math.max(0, Number(status.total ?? status.subscription_count ?? 0) || 0);
+  const state = status.subscribed ? "on" : "off";
+  const countText = total === 1 ? "1 device total" : `${total} devices total`;
+  return `This device: ${state}, ${countText}`;
+}

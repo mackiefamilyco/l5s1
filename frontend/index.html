@@ -67,11 +67,17 @@
 
         <!-- Sign in -->
         <div id="panel-signin" class="auth-panel" role="tabpanel" aria-labelledby="tab-signin">
-          <label>
-            Username or email
-            <input id="login-identifier" type="text" autocomplete="username webauthn" placeholder="Username or email" autocapitalize="none" autocorrect="off" spellcheck="false" />
-          </label>
-          <button type="button" id="btn-login" class="primary wide">Sign in with passkey</button>
+          <button type="button" id="btn-login-discoverable" class="primary wide">Sign in with a passkey</button>
+          <div class="auth-fallback-row">
+            <button type="button" id="btn-toggle-username-login" class="ghost auth-fallback-toggle" aria-expanded="false" aria-controls="username-login-box">Use my username instead</button>
+          </div>
+          <div id="username-login-box" class="auth-username-box" hidden>
+            <label>
+              Username or email
+              <input id="login-identifier" type="text" autocomplete="username webauthn" placeholder="Username or email" autocapitalize="none" autocorrect="off" spellcheck="false" />
+            </label>
+            <button type="button" id="btn-login" class="secondary wide">Sign in with username</button>
+          </div>
         </div>
 
         <!-- Create account -->
