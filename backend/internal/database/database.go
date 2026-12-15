@@ -32,9 +32,6 @@ func Connect(dsn string) (*gorm.DB, error) {
 	if err := Migrate(db); err != nil {
 		return nil, err
 	}
-	if err := purgeIncompleteCredentials(db); err != nil {
-		return nil, err
-	}
 	return db, nil
 }
 
@@ -278,21 +275,6 @@ func backfillUserIdentity(db *gorm.DB) error {
 	// Second pass: ensure username set after email→username moves
 	_ = db.Exec(`UPDATE users SET username = lower(email) WHERE (username IS NULL OR username = '') AND email IS NOT NULL AND email != ''`).Error
 	_ = db.Exec(`UPDATE users SET display_name = username WHERE (display_name IS NULL OR display_name = '') AND username IS NOT NULL AND username != ''`).Error
-	return nil
-}
-
-// purgeIncompleteCredentials removes passkeys that predate full flag storage.
-// Failures are surfaced (not fatal) so a broken query never silently skips
-// the one-shot cleanup or masks a deeper schema problem.
-func purgeIncompleteCredentials(db *gorm.DB) error {
-	res := db.Where("sign_count = ? AND (backup_eligible = ? OR backup_eligible IS NULL)", 0, false).
-		Delete(&models.Credential{})
-	if res.Error != nil {
-		return fmt.Errorf("purge incomplete credentials: %w", res.Error)
-	}
-	if res.RowsAffected > 0 {
-		log.Printf("database: removed %d incomplete passkey(s); re-register via Create account", res.RowsAffected)
-	}
 	return nil
 }
 
