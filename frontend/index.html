@@ -186,6 +186,16 @@
         <button type="button" id="btn-save-log" class="primary wide">Save entry</button>
         <p id="log-status" class="status" role="status"></p>
 
+        <div id="offline-sync-bar" class="offline-sync-bar" role="status" aria-live="polite" hidden>
+          <span id="offline-sync-text" class="offline-sync-text"></span>
+          <button type="button" id="btn-sync-now" class="secondary offline-sync-btn">Sync now</button>
+        </div>
+
+        <div id="offline-failed-box" class="offline-failed-box" hidden>
+          <div class="offline-failed-head">Could not sync</div>
+          <ul id="offline-failed-list" class="offline-failed-list"></ul>
+        </div>
+
         <div class="section-title">
           <h3>Recent entries</h3>
         </div>
@@ -554,6 +564,12 @@
       <span class="footer-sep" aria-hidden="true">·</span>
       <span class="version-pill" id="app-version" title="App version">v0.0.1-beta.36</span>
     </footer>
+
+    <!-- Service worker update toast -->
+    <div id="sw-update-toast" class="sw-update-toast no-print" role="status" aria-live="polite" hidden>
+      <span class="sw-update-text">Update available</span>
+      <button type="button" id="btn-sw-reload" class="primary sw-update-btn">Reload</button>
+    </div>
 
     <!-- In-app dialogs (confirm / prompt / alert) -->
     <div id="app-dialog" class="app-dialog" hidden>

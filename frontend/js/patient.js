@@ -5,15 +5,19 @@ import {
   isValidPainSelection,
   localDatetimeToUTCISO,
   painBand,
+  painLabel,
   painReadoutText,
   runExclusive,
   toLocalDatetimeMinute,
 } from "./helpers.js";
+import { createOfflineQueue } from "./offline-queue.js";
 import { countSelected, headerText, isCollapsible, startsExpanded } from "./tag-groups.js";
 import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags.js";
 
 const selectedTags = new Set();
 const editSelectedTags = new Set();
+let currentUserId = null;
+let onAuthRequiredCb = null;
 let editingLogId = null;
 let openSwipeEl = null;
 let renderedSig = ""; // signature of the catalog currently drawn in #tag-picker
@@ -25,6 +29,19 @@ let mainPainPicker = null;
 let editPainPicker = null;
 let mainWhenPicker = null;
 let editWhenPicker = null;
+let offlineTriggersWired = false;
+
+const offlineQueue = createOfflineQueue({
+  isOnline: () => (typeof navigator === "undefined" ? true : navigator.onLine !== false),
+});
+
+export function setPatientCurrentUser(userId, opts = {}) {
+  currentUserId = userId || null;
+  if (typeof opts.onAuthRequired === "function") {
+    onAuthRequiredCb = opts.onAuthRequired;
+  }
+  renderOfflineQueueUI();
+}
 
 const SWIPE_THRESHOLD = 72;
 const SWIPE_MAX = 96;
@@ -245,8 +262,123 @@ export function initPatient() {
   });
 
   document.getElementById("btn-save-log")?.addEventListener("click", saveLog);
+  document.getElementById("btn-sync-now")?.addEventListener("click", () => {
+    void syncOfflineQueue({ manual: true });
+  });
+  document.getElementById("offline-failed-list")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-discard-key]");
+    if (!btn || !currentUserId) return;
+    offlineQueue.discardFailed(currentUserId, btn.dataset.discardKey);
+    renderOfflineQueueUI();
+  });
+  wireOfflineFlushTriggers();
+  renderOfflineQueueUI();
   wireLogListGestures();
   wireEditSheet();
+}
+
+function wireOfflineFlushTriggers() {
+  if (offlineTriggersWired) return;
+  offlineTriggersWired = true;
+  window.addEventListener("online", () => {
+    if (currentUserId) void syncOfflineQueue();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && currentUserId) {
+      void syncOfflineQueue();
+    }
+  });
+}
+
+function renderOfflineQueueUI({ authPrompt = false } = {}) {
+  const bar = document.getElementById("offline-sync-bar");
+  const barText = document.getElementById("offline-sync-text");
+  const failedBox = document.getElementById("offline-failed-box");
+  const failedList = document.getElementById("offline-failed-list");
+
+  const pending = currentUserId ? offlineQueue.listPending(currentUserId) : [];
+  const failed = currentUserId ? offlineQueue.listFailed(currentUserId) : [];
+
+  if (bar && barText) {
+    if (!pending.length) {
+      bar.hidden = true;
+      barText.textContent = "";
+    } else {
+      bar.hidden = false;
+      const noun = pending.length === 1 ? "entry" : "entries";
+      barText.textContent = authPrompt
+        ? `${pending.length} ${noun} waiting to sync — sign in required`
+        : `${pending.length} ${noun} waiting to sync`;
+    }
+  }
+
+  if (failedBox && failedList) {
+    if (!failed.length) {
+      failedBox.hidden = true;
+      failedList.innerHTML = "";
+    } else {
+      failedBox.hidden = false;
+      failedList.innerHTML = failed
+        .map((item) => {
+          const p = item.payload || {};
+          const when = p.created_at ? formatWhen(p.created_at) : "";
+          const badge = painLabel(p.pain_level);
+          const snippet = (p.short_notes || "").trim();
+          const summary = [when, badge, snippet].filter(Boolean).join(" · ");
+          return `<li class="offline-failed-item">
+            <div class="offline-failed-info">
+              <div class="offline-failed-meta">${escapeHtml(summary || "Queued entry")}</div>
+              <div class="offline-failed-err">${escapeHtml(item.error || "Could not sync")}</div>
+            </div>
+            <button type="button" class="ghost offline-discard-btn" data-discard-key="${escapeAttr(item.client_key)}" aria-label="Discard failed entry">Discard</button>
+          </li>`;
+        })
+        .join("");
+    }
+  }
+}
+
+export async function syncOfflineQueue({ manual = false } = {}) {
+  if (!currentUserId) {
+    renderOfflineQueueUI();
+    return { synced: 0, remaining: 0, authRequired: false };
+  }
+  const syncBtn = document.getElementById("btn-sync-now");
+  const idleLabel = syncBtn ? syncBtn.textContent : "Sync now";
+  if (syncBtn && manual) {
+    syncBtn.disabled = true;
+    syncBtn.textContent = "Syncing…";
+  }
+  try {
+    const res = await offlineQueue.flush(currentUserId);
+    renderOfflineQueueUI({ authPrompt: res.authRequired });
+    const status = document.getElementById("log-status");
+    if (res.authRequired) {
+      if (status) {
+        status.textContent = "Session expired — sign in to sync waiting entries.";
+        status.classList.add("error");
+      }
+      if (typeof onAuthRequiredCb === "function") {
+        onAuthRequiredCb("Your session expired. Sign in to sync waiting entries.");
+      }
+    } else if (res.synced > 0) {
+      if (status) {
+        const noun = res.synced === 1 ? "entry" : "entries";
+        status.textContent = `Synced ${res.synced} queued ${noun}`;
+        status.classList.remove("error");
+      }
+      await refreshLogs();
+    } else if (manual && res.remaining > 0 && status) {
+      status.textContent = "Still offline — entries remain queued.";
+      status.classList.add("error");
+    }
+    return res;
+  } finally {
+    if (syncBtn && manual) {
+      syncBtn.disabled = false;
+      syncBtn.textContent = idleLabel;
+    }
+  }
 }
 
 /**
@@ -302,6 +434,7 @@ export function resetPatientForm() {
   if (picker) picker.innerHTML = "";
   const notes = document.getElementById("log-notes");
   if (notes) notes.value = "";
+  renderOfflineQueueUI();
 }
 
 /**
@@ -407,6 +540,16 @@ function tagChipButton(key, label, isSelected) {
   return `<button type="button"${sel} data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
 }
 
+function clearEntryDraft() {
+  mainPainPicker?.setValue(null);
+  mainWhenPicker?.reset();
+  const notes = document.getElementById("log-notes");
+  if (notes) notes.value = "";
+  selectedTags.clear();
+  document.querySelectorAll("#tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
+  document.querySelectorAll("#tag-picker .tag-group--collapsible").forEach((g) => updateGroupCount(g, selectedTags));
+}
+
 async function saveLog() {
   const btn = document.getElementById("btn-save-log");
   const status = document.getElementById("log-status");
@@ -431,28 +574,27 @@ async function saveLog() {
     status.textContent = "Saving…";
     status.classList.remove("error");
     try {
-      const body = {
-        pain_level: painLevel,
-        short_notes: document.getElementById("log-notes").value,
+      const res = await offlineQueue.submitOrQueue({
+        userId: currentUserId,
+        painLevel,
+        shortNotes: document.getElementById("log-notes").value,
         tags: [...selectedTags].join(","),
-      };
-      if (typeof changedWhen === "string" && changedWhen) {
-        body.created_at = changedWhen;
-      }
-      await api("/api/logs", {
-        method: "POST",
-        body,
+        createdAt: typeof changedWhen === "string" && changedWhen ? changedWhen : undefined,
       });
-      status.textContent = "Saved";
-      mainPainPicker?.setValue(null);
-      mainWhenPicker?.reset();
-      document.getElementById("log-notes").value = "";
-      selectedTags.clear();
-      document.querySelectorAll("#tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
-      document.querySelectorAll("#tag-picker .tag-group--collapsible").forEach((g) => updateGroupCount(g, selectedTags));
-      await refreshLogs();
+      if (res.outcome === "saved") {
+        status.textContent = "Saved";
+        clearEntryDraft();
+        await refreshLogs();
+      } else if (res.outcome === "queued") {
+        status.textContent = "Saved offline — waiting to sync";
+        clearEntryDraft();
+        renderOfflineQueueUI();
+      } else {
+        status.textContent = res.error || "Could not save";
+        status.classList.add("error");
+      }
     } catch (err) {
-      status.textContent = err.message;
+      status.textContent = err.message || "Could not save";
       status.classList.add("error");
     } finally {
       if (btn) {

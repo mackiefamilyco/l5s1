@@ -833,6 +833,134 @@ button.when-toggle:hover {
   margin: 0;
 }
 
+/* ——— Offline sync bar & failed queue ——— */
+.offline-sync-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  background: var(--warning-soft);
+  border: 1px solid #fcd34d;
+  border-radius: var(--radius-sm);
+  color: #92400e;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.offline-sync-bar[hidden] {
+  display: none;
+}
+
+.offline-sync-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.offline-sync-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.82rem;
+}
+
+.offline-failed-box {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  background: var(--danger-soft);
+  border: 1px solid #fca5a5;
+  border-radius: var(--radius-sm);
+}
+
+.offline-failed-box[hidden] {
+  display: none;
+}
+
+.offline-failed-head {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #991b1b;
+  margin-bottom: 0.45rem;
+}
+
+.offline-failed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.offline-failed-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--surface);
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+}
+
+.offline-failed-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.offline-failed-meta {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.offline-failed-err {
+  font-size: 0.76rem;
+  color: #b91c1c;
+  margin-top: 0.1rem;
+}
+
+.offline-discard-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+/* ——— Service worker update toast ——— */
+.sw-update-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 0.75rem);
+  transform: translateX(-50%);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: min(400px, calc(100vw - 2rem));
+  padding: 0.55rem 0.75rem 0.55rem 1rem;
+  background: var(--text);
+  color: #fff;
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.sw-update-toast[hidden] {
+  display: none !important;
+}
+
+.sw-update-btn {
+  min-height: 44px;
+  padding: 0.45rem 0.95rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.82rem;
+}
+
 /* ——— Buttons ——— */
 .row {
   display: flex;
