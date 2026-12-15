@@ -451,6 +451,11 @@ func (h *AdminHandler) ListTagsAdmin(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "list tags failed"})
 		return
 	}
+	usage, err := countAllTagUsage(h.DB)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "count tag usage failed"})
+		return
+	}
 	type row struct {
 		models.Tag
 		UsageCount int  `json:"usage_count"`
@@ -458,10 +463,9 @@ func (h *AdminHandler) ListTagsAdmin(c *gin.Context) {
 	}
 	out := make([]row, 0, len(tags))
 	for _, t := range tags {
-		n := countTagUsage(h.DB, t.Key)
 		out = append(out, row{
 			Tag:        t,
-			UsageCount: n,
+			UsageCount: usage[t.Key],
 			CanDelete:  !t.IsSystem,
 		})
 	}
@@ -665,6 +669,43 @@ func (h *AdminHandler) DeleteTag(c *gin.Context) {
 		"replaced_with":  replaceKey,
 		"logs_rewritten": usage,
 	})
+}
+
+// countAllTagUsage scans health_logs.tags once and returns the number of log
+// rows containing each CSV tag key (deduplicating repeated keys within one row).
+func countAllTagUsage(db *gorm.DB) (map[string]int, error) {
+	counts := map[string]int{}
+	rows, err := db.Model(&models.HealthLog{}).
+		Select("tags").
+		Where("tags IS NOT NULL AND tags != ?", "").
+		Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		seen := map[string]struct{}{}
+		for _, p := range strings.Split(raw, ",") {
+			tok := strings.TrimSpace(p)
+			if tok == "" {
+				continue
+			}
+			if _, dup := seen[tok]; dup {
+				continue
+			}
+			seen[tok] = struct{}{}
+			counts[tok]++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return counts, nil
 }
 
 // countTagUsage counts health_logs rows that include key as a whole CSV token.
