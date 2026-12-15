@@ -3,7 +3,7 @@
 > **Live app:** [https://l5s1.com](https://l5s1.com)  
 > Active development lives on **`dev`**. **`main`** is a short landing README.
 
-**Current version:** see [`VERSION`](./VERSION) → **v0.0.1-beta.35**
+**Current version:** see [`VERSION`](./VERSION) → **v0.0.1-beta.36**
 
 <p align="center">
   <img src="branding/logo-lockup-readme.png" alt="L5S1" width="220" />
@@ -48,7 +48,7 @@ beta.35**; do not use it for new deployments.
 
 | Tag | Meaning |
 |-----|---------|
-| `ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.35` | Immutable beta tag |
+| `ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.36` | Immutable beta tag |
 | `ghcr.io/mackiefamilyco/l5s1:latest` | Newest beta tag |
 | `ghcr.io/mackiefamilyco/l5s1:dev` | Alias of newest beta |
 | `ghcr.io/mackiefamilyco/l5s1:sha-<short>` | Exact commit from that tag build |
@@ -56,7 +56,7 @@ beta.35**; do not use it for new deployments.
 ### Run a tagged beta locally
 
 ```bash
-docker pull ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.35
+docker pull ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.36
 
 docker run --rm -p 8080:8080 \
   -e WEBAUTHN_RP_ID=localhost \
@@ -65,7 +65,7 @@ docker run --rm -p 8080:8080 \
   -e ALLOW_SIGNUPS=true \
   -e SEED_DEMO_ACCOUNTS=true \
   -v l5s1-data:/data \
-  ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.35
+  ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.36
 ```
 
 Open **http://localhost:8080** only (not `127.0.0.1`) so WebAuthn works.

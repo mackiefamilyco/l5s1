@@ -1,11 +1,11 @@
 # Run a published GHCR image instead of building locally.
 # Usage:
 #   docker compose -f docker-compose.ghcr.yml up -d
-# Optional: IMAGE_TAG=v0.0.1-beta.35 docker compose -f docker-compose.ghcr.yml up -d
+# Optional: IMAGE_TAG=v0.0.1-beta.36 docker compose -f docker-compose.ghcr.yml up -d
 
 services:
   app:
-    image: ghcr.io/mackiefamilyco/l5s1:${IMAGE_TAG:-v0.0.1-beta.35}
+    image: ghcr.io/mackiefamilyco/l5s1:${IMAGE_TAG:-v0.0.1-beta.36}
     container_name: l5s1
     ports:
       - "8080:8080"
