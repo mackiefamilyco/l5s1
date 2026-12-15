@@ -1,11 +1,14 @@
+import { bindTablistKeyboard } from "./a11y.js";
 import { api } from "./api.js";
 import { appConfirm, appPrompt, appSelect } from "./dialog.js";
 import { runExclusive } from "./helpers.js";
 
 export function initAdmin() {
+  const tablist = document.querySelector(".admin-tabs");
   document.querySelectorAll(".admin-tab").forEach((t) => {
     t.addEventListener("click", () => setAdminTab(t.dataset.adminTab));
   });
+  bindTablistKeyboard(tablist, (tab) => setAdminTab(tab.dataset.adminTab));
   document.getElementById("btn-admin-backup")?.addEventListener("click", downloadBackup);
   document.getElementById("btn-create-invite")?.addEventListener("click", createInvite);
   document.getElementById("btn-create-tag")?.addEventListener("click", createTag);
@@ -67,7 +70,10 @@ export async function refreshAdmin() {
 
 function setAdminTab(which) {
   document.querySelectorAll(".admin-tab").forEach((t) => {
-    t.classList.toggle("active", t.dataset.adminTab === which);
+    const on = t.dataset.adminTab === which;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.setAttribute("tabindex", on ? "0" : "-1");
   });
   document.getElementById("admin-panel-users").hidden = which !== "users";
   document.getElementById("admin-panel-invites").hidden = which !== "invites";

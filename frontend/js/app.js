@@ -1,3 +1,4 @@
+import { bindTablistKeyboard } from "./a11y.js";
 import {
   detectDeviceLabel,
   loginPasskey,
@@ -17,7 +18,10 @@ import {
   startNotificationPolling,
   stopNotificationPolling,
 } from "./notifications.js";
+import { initThemeSync } from "./theme.js";
 import { APP_COMMIT, APP_VERSION } from "./version.js";
+
+initThemeSync();
 
 const views = {
   auth: document.getElementById("view-auth"),
@@ -297,6 +301,7 @@ function setAuthTab(which) {
     const on = t.dataset.authTab === which;
     t.classList.toggle("active", on);
     t.setAttribute("aria-selected", on ? "true" : "false");
+    t.setAttribute("tabindex", on ? "0" : "-1");
   });
   const st = document.getElementById("auth-status");
   if (st) {
@@ -308,6 +313,7 @@ function setAuthTab(which) {
 document.querySelectorAll(".auth-tab").forEach((t) => {
   t.addEventListener("click", () => setAuthTab(t.dataset.authTab));
 });
+bindTablistKeyboard(document.querySelector(".auth-tabs"), (tab) => setAuthTab(tab.dataset.authTab));
 
 function authStatusEl() {
   return document.getElementById("auth-status");

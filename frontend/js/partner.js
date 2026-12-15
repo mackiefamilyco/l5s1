@@ -20,9 +20,11 @@ export function initPartner() {
     if (obsSelectedTags.has(tag)) {
       obsSelectedTags.delete(tag);
       btn.classList.remove("selected");
+      btn.setAttribute("aria-pressed", "false");
     } else {
       obsSelectedTags.add(tag);
       btn.classList.add("selected");
+      btn.setAttribute("aria-pressed", "true");
     }
   });
   document.querySelector("#share-details > summary")?.addEventListener("click", () => {
@@ -169,7 +171,7 @@ async function openPatient(id) {
     const data = await api(`/api/partner/patients/${id}/logs`);
     const logs = data.logs || [];
     if (!logs.length) {
-      list.innerHTML = `<li class="empty-state" style="border:none;background:transparent">No logs yet.</li>`;
+      list.innerHTML = `<li class="empty-state empty-state--plain">No logs yet.</li>`;
       return;
     }
     list.innerHTML = logs
@@ -209,7 +211,8 @@ async function loadPatientTags(patientId) {
             .map((t) => {
               const key = t.key;
               const label = t.label || key;
-              return `<button type="button" data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
+              const on = obsSelectedTags.has(key);
+              return `<button type="button"${on ? ' class="selected"' : ""} aria-pressed="${on ? "true" : "false"}" data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
             })
             .join("");
           if (!chips) return "";
@@ -227,7 +230,10 @@ async function loadPatientTags(patientId) {
       return;
     }
     picker.innerHTML = `<div class="tag-group-chips tags">${tags
-      .map((t) => `<button type="button" data-tag="${escapeAttr(t.key)}">${escapeHtml(t.label || t.key)}</button>`)
+      .map((t) => {
+        const on = obsSelectedTags.has(t.key);
+        return `<button type="button"${on ? ' class="selected"' : ""} aria-pressed="${on ? "true" : "false"}" data-tag="${escapeAttr(t.key)}">${escapeHtml(t.label || t.key)}</button>`;
+      })
       .join("")}</div>`;
   } catch {
     picker.innerHTML = `<span class="muted">Could not load tags</span>`;
@@ -264,7 +270,10 @@ async function saveObservation() {
     status.textContent = "Observation saved";
     document.getElementById("obs-notes").value = "";
     obsSelectedTags.clear();
-    document.querySelectorAll("#obs-tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
+    document.querySelectorAll("#obs-tag-picker button.selected").forEach((b) => {
+      b.classList.remove("selected");
+      b.setAttribute("aria-pressed", "false");
+    });
     await openPatient(selectedPatientId);
   } catch (err) {
     status.textContent = err.message;

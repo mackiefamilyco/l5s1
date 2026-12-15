@@ -1,8 +1,12 @@
 /* L5S1 service worker — offline shell cache + web push */
-const CACHE = "l5s1-v30-beta36";
+const CACHE = "l5s1-v32-beta36-polish";
 const PRECACHE = [
   "/",
   "/css/app.css",
+  "/css/polish.css",
+  "/js/theme-init.js",
+  "/js/theme.js",
+  "/js/a11y.js",
   "/js/app.js",
   "/js/api.js",
   "/js/auth.js",

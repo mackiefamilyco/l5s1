@@ -1,10 +1,12 @@
 /**
- * In-app dialogs (confirm / prompt / alert) — no browser native popups.
+ * In-app dialogs (confirm / prompt / select) — no browser native popups.
  */
+import { activateModal } from "./a11y.js";
 
 let root = null;
 let resolveFn = null;
 let wired = false;
+let releaseModal = null;
 
 function ensureRoot() {
   if (!root) {
@@ -69,11 +71,16 @@ function wire(el) {
       close(input.value);
     }
   });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && root && !root.hidden) {
-      e.preventDefault();
-      close(null);
-    }
+}
+
+function openModal(el, initialFocus) {
+  el.hidden = false;
+  document.body.classList.add("dialog-open");
+  releaseModal?.({ restoreFocus: false });
+  const panel = el.querySelector(".app-dialog-panel") || el;
+  releaseModal = activateModal(panel, {
+    onEscape: () => close(null),
+    initialFocus,
   });
 }
 
@@ -81,6 +88,9 @@ function close(value) {
   if (!root || root.hidden) return;
   root.hidden = true;
   document.body.classList.remove("dialog-open");
+  const release = releaseModal;
+  releaseModal = null;
+  release?.({ restoreFocus: true });
   const fn = resolveFn;
   resolveFn = null;
   if (fn) fn(value);
@@ -116,9 +126,7 @@ export function appConfirm({
     confirmBtn.textContent = confirmLabel;
     confirmBtn.classList.toggle("danger", variant === "danger");
     confirmBtn.classList.toggle("primary", variant !== "danger");
-    el.hidden = false;
-    document.body.classList.add("dialog-open");
-    confirmBtn.focus();
+    openModal(el, confirmBtn);
   });
 }
 
@@ -165,12 +173,8 @@ export function appPrompt({
     confirmBtn.textContent = confirmLabel;
     confirmBtn.classList.remove("danger");
     confirmBtn.classList.add("primary");
-    el.hidden = false;
-    document.body.classList.add("dialog-open");
-    setTimeout(() => {
-      input.focus();
-      input.select();
-    }, 30);
+    openModal(el, input);
+    input.select();
   });
 }
 
@@ -216,9 +220,7 @@ export function appSelect({
     confirmBtn.textContent = confirmLabel;
     confirmBtn.classList.remove("danger");
     confirmBtn.classList.add("primary");
-    el.hidden = false;
-    document.body.classList.add("dialog-open");
-    setTimeout(() => select.focus(), 30);
+    openModal(el, select);
   });
 }
 

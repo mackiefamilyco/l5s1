@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0d9488" />
+  <script src="/js/theme-init.js"></script>
   <meta name="description" content="L5S1 Health Registry — passwordless multi-condition health log at l5s1.com. Passkeys, partner care, clinician summary." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -14,6 +15,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="stylesheet" href="/css/app.css" />
+  <link rel="stylesheet" href="/css/polish.css" />
   <title>L5S1 Health Registry</title>
 </head>
 <body>
@@ -28,7 +30,7 @@
       </div>
       <div class="topbar-actions" id="topbar-actions" hidden>
         <div class="notif-wrap">
-          <button type="button" class="notif-btn" id="btn-notifications" aria-label="Notifications" title="Notifications">
+          <button type="button" class="notif-btn" id="btn-notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notif-panel" title="Notifications">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
               <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
@@ -58,13 +60,13 @@
         </div>
 
         <div class="auth-tabs" role="tablist" aria-label="Account">
-          <button type="button" class="auth-tab active" role="tab" aria-selected="true" data-auth-tab="signin" id="tab-signin">Sign in</button>
-          <button type="button" class="auth-tab" role="tab" aria-selected="false" data-auth-tab="signup" id="tab-signup">Create account</button>
-          <button type="button" class="auth-tab" role="tab" aria-selected="false" data-auth-tab="link" id="tab-link">Add device</button>
+          <button type="button" class="auth-tab active" role="tab" aria-selected="true" aria-controls="panel-signin" tabindex="0" data-auth-tab="signin" id="tab-signin">Sign in</button>
+          <button type="button" class="auth-tab" role="tab" aria-selected="false" aria-controls="panel-signup" tabindex="-1" data-auth-tab="signup" id="tab-signup">Create account</button>
+          <button type="button" class="auth-tab" role="tab" aria-selected="false" aria-controls="panel-link" tabindex="-1" data-auth-tab="link" id="tab-link">Add device</button>
         </div>
 
         <!-- Sign in -->
-        <div id="panel-signin" class="auth-panel" role="tabpanel">
+        <div id="panel-signin" class="auth-panel" role="tabpanel" aria-labelledby="tab-signin">
           <label>
             Username or email
             <input id="login-identifier" type="text" autocomplete="username webauthn" placeholder="Username or email" autocapitalize="none" autocorrect="off" spellcheck="false" />
@@ -73,7 +75,7 @@
         </div>
 
         <!-- Create account -->
-        <div id="panel-signup" class="auth-panel" role="tabpanel" hidden>
+        <div id="panel-signup" class="auth-panel" role="tabpanel" aria-labelledby="tab-signup" hidden>
           <label>
             Invite code <span class="hint">(new accounts only)</span>
             <input id="signup-invite" type="text" inputmode="numeric" maxlength="9" placeholder="1234-5678" autocapitalize="none" autocomplete="one-time-code" aria-describedby="signup-invite-hint" />
@@ -96,7 +98,7 @@
         </div>
 
         <!-- Add this device (device-link code from Profile on another device) -->
-        <div id="panel-link" class="auth-panel" role="tabpanel" hidden>
+        <div id="panel-link" class="auth-panel" role="tabpanel" aria-labelledby="tab-link" hidden>
           <p class="field-hint">Already have an account? On your other device open <strong>Profile → Add another device</strong>, then enter the one-time code here.</p>
           <label>
             Username
@@ -240,10 +242,10 @@
 
         <div class="clin-toolbar no-print">
           <div class="clin-presets" id="clin-presets" role="group" aria-label="Date range">
-            <button type="button" data-preset="last_visit" id="btn-preset-last-visit" title="Since your saved last visit date">Last visit</button>
-            <button type="button" data-days="7">7 days</button>
-            <button type="button" data-days="30">30 days</button>
-            <button type="button" data-days="90" class="active">90 days</button>
+            <button type="button" data-preset="last_visit" id="btn-preset-last-visit" aria-pressed="false" title="Since your saved last visit date">Last visit</button>
+            <button type="button" data-days="7" aria-pressed="false">7 days</button>
+            <button type="button" data-days="30" aria-pressed="false">30 days</button>
+            <button type="button" data-days="90" class="active" aria-pressed="true">90 days</button>
           </div>
           <div class="clin-actions">
             <button type="button" class="secondary" id="btn-clin-print" title="Print or save as PDF">Print</button>
@@ -318,6 +320,14 @@
           </div>
         </div>
 
+        <div class="section-title"><h3>Appearance</h3></div>
+        <p class="muted">Match your device setting automatically, or pick Light or Dark mode for this browser.</p>
+        <div id="theme-picker" class="theme-picker" role="group" aria-label="Color theme">
+          <button type="button" class="theme-btn" data-theme-option="auto" aria-pressed="true">Auto</button>
+          <button type="button" class="theme-btn" data-theme-option="light" aria-pressed="false">Light</button>
+          <button type="button" class="theme-btn" data-theme-option="dark" aria-pressed="false">Dark</button>
+        </div>
+
         <div class="section-title"><h3>Tag packs</h3></div>
         <p class="muted">Choose which condition tags appear on your check-in. <strong>General</strong> (left/right) is always on. Partners use the same vocabulary when viewing your log.</p>
         <div id="pack-list" class="pack-list" role="group" aria-label="Tag packs"></div>
@@ -372,23 +382,23 @@
           <p class="lede">Users, invite codes, and health tags.</p>
         </div>
 
-        <div class="admin-tabs" role="tablist">
-          <button type="button" class="admin-tab active" data-admin-tab="users">Users</button>
-          <button type="button" class="admin-tab" data-admin-tab="invites">Invites</button>
-          <button type="button" class="admin-tab" data-admin-tab="tags">Tags</button>
+        <div class="admin-tabs" role="tablist" aria-label="Admin sections">
+          <button type="button" class="admin-tab active" id="admin-tab-users" role="tab" aria-selected="true" aria-controls="admin-panel-users" tabindex="0" data-admin-tab="users">Users</button>
+          <button type="button" class="admin-tab" id="admin-tab-invites" role="tab" aria-selected="false" aria-controls="admin-panel-invites" tabindex="-1" data-admin-tab="invites">Invites</button>
+          <button type="button" class="admin-tab" id="admin-tab-tags" role="tab" aria-selected="false" aria-controls="admin-panel-tags" tabindex="-1" data-admin-tab="tags">Tags</button>
         </div>
 
-        <div id="admin-panel-users" class="admin-panel">
+        <div id="admin-panel-users" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-users">
           <div class="admin-backup">
             <button type="button" id="btn-admin-backup" class="secondary">Download database backup</button>
             <p class="muted">The file contains <strong>all users’ data</strong> (health logs, passkey public keys, settings). Store it securely and delete copies you no longer need.</p>
-            <p id="admin-backup-status" class="status" role="status"></p>
+            <p id="admin-backup-status" class="status" role="status" aria-live="polite"></p>
           </div>
-          <p id="admin-users-status" class="status"></p>
+          <p id="admin-users-status" class="status" role="status" aria-live="polite"></p>
           <div id="admin-users-list" class="admin-list"></div>
         </div>
 
-        <div id="admin-panel-invites" class="admin-panel" hidden>
+        <div id="admin-panel-invites" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-invites" hidden>
           <div class="admin-form">
             <label>
               Label <span class="hint">(optional)</span>
@@ -404,11 +414,11 @@
             </label>
             <button type="button" id="btn-create-invite" class="primary wide">Generate invite code</button>
           </div>
-          <p id="admin-invites-status" class="status"></p>
+          <p id="admin-invites-status" class="status" role="status" aria-live="polite"></p>
           <div id="admin-invites-list" class="admin-list"></div>
         </div>
 
-        <div id="admin-panel-tags" class="admin-panel" hidden>
+        <div id="admin-panel-tags" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-tags" hidden>
           <p class="muted">Order is top-to-bottom on the check-in screen. <strong>Default</strong> tags can be enabled/disabled but never deleted. <strong>Custom</strong> tags can be deleted; if used on logs you must pick a replacement.</p>
           <div class="admin-form">
             <label>
@@ -422,7 +432,7 @@
             <button type="button" id="btn-create-tag" class="primary wide">Add tag</button>
             <button type="button" id="btn-tags-recommended" class="secondary wide">Reset to recommended order</button>
           </div>
-          <p id="admin-tags-status" class="status"></p>
+          <p id="admin-tags-status" class="status" role="status" aria-live="polite"></p>
           <div id="admin-tags-list" class="admin-list"></div>
         </div>
       </section>

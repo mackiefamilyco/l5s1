@@ -1,3 +1,4 @@
+import { activateModal, prefersReducedMotion } from "./a11y.js";
 import { api } from "./api.js";
 import { appConfirm } from "./dialog.js";
 import { catalogSignature, runExclusive } from "./helpers.js";
@@ -13,6 +14,7 @@ let loadSeq = 0;
 const saveState = { busy: false };
 const editSaveState = { busy: false };
 const deleting = new Set();
+let releaseEditModal = null;
 
 const SWIPE_THRESHOLD = 72;
 const SWIPE_MAX = 96;
@@ -52,9 +54,11 @@ export function initPatient() {
     if (selectedTags.has(tag)) {
       selectedTags.delete(tag);
       btn.classList.remove("selected");
+      btn.setAttribute("aria-pressed", "false");
     } else {
       selectedTags.add(tag);
       btn.classList.add("selected");
+      btn.setAttribute("aria-pressed", "true");
     }
     updateGroupCount(btn.closest(".tag-group"), selectedTags);
   });
@@ -217,7 +221,8 @@ function updateGroupCount(group, selected) {
 
 function tagChipButton(key, label, isSelected) {
   const sel = isSelected ? ' class="selected"' : "";
-  return `<button type="button"${sel} data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
+  const pressed = isSelected ? "true" : "false";
+  return `<button type="button"${sel} aria-pressed="${pressed}" data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
 }
 
 async function saveLog() {
@@ -243,7 +248,10 @@ async function saveLog() {
       status.textContent = "Saved";
       document.getElementById("log-notes").value = "";
       selectedTags.clear();
-      document.querySelectorAll("#tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
+      document.querySelectorAll("#tag-picker button.selected").forEach((b) => {
+        b.classList.remove("selected");
+        b.setAttribute("aria-pressed", "false");
+      });
       document.querySelectorAll("#tag-picker .tag-group--collapsible").forEach((g) => updateGroupCount(g, selectedTags));
       await refreshLogs();
     } catch (err) {
@@ -267,12 +275,12 @@ export async function refreshLogs() {
     const data = await api("/api/logs?limit=30");
     const logs = data.logs || [];
     if (!logs.length) {
-      list.innerHTML = `<li class="empty-state" style="border:none;background:transparent">No entries yet — save your first check-in above.</li>`;
+      list.innerHTML = `<li class="empty-state empty-state--plain">No entries yet — save your first check-in above.</li>`;
       return;
     }
     list.innerHTML = logs.map((l) => renderEntryCard(l)).join("");
   } catch {
-    list.innerHTML = `<li class="empty-state" style="border:none">Could not load entries</li>`;
+    list.innerHTML = `<li class="empty-state empty-state--plain">Could not load entries</li>`;
   }
 }
 
@@ -470,7 +478,8 @@ function getTranslateX(row) {
 function setTranslateX(row, x, animate) {
   const front = row.querySelector(".entry-swipe-front");
   if (!front) return;
-  front.style.transition = animate ? "transform 0.2s ease" : "none";
+  const shouldAnimate = animate && !prefersReducedMotion();
+  front.style.transition = shouldAnimate ? "transform 0.2s ease" : "none";
   front.style.transform = `translate3d(${x}px,0,0)`;
   row.classList.toggle("is-open-delete", x < -20);
   row.classList.toggle("is-open-edit", x > 20);
@@ -512,7 +521,7 @@ async function doConfirmDelete(row, id) {
       row.remove();
       const list = document.getElementById("log-list");
       if (list && !list.querySelector(".entry-swipe, .entry-card")) {
-        list.innerHTML = `<li class="empty-state" style="border:none;background:transparent">No entries yet — save your first check-in above.</li>`;
+        list.innerHTML = `<li class="empty-state empty-state--plain">No entries yet — save your first check-in above.</li>`;
       }
     }, 200);
     openSwipeEl = null;
@@ -546,9 +555,11 @@ function wireEditSheet() {
     if (editSelectedTags.has(tag)) {
       editSelectedTags.delete(tag);
       btn.classList.remove("selected");
+      btn.setAttribute("aria-pressed", "false");
     } else {
       editSelectedTags.add(tag);
       btn.classList.add("selected");
+      btn.setAttribute("aria-pressed", "true");
     }
     updateGroupCount(btn.closest(".tag-group"), editSelectedTags);
   });
@@ -600,6 +611,12 @@ async function openEditSheet(log) {
   if (sheet) {
     sheet.hidden = false;
     document.body.classList.add("dialog-open");
+    releaseEditModal?.({ restoreFocus: false });
+    const panel = sheet.querySelector(".entry-edit-panel") || sheet;
+    releaseEditModal = activateModal(panel, {
+      onEscape: closeEditSheet,
+      initialFocus: slider,
+    });
   }
 }
 
@@ -623,6 +640,9 @@ function closeEditSheet() {
   const sheet = document.getElementById("entry-edit-sheet");
   if (sheet) sheet.hidden = true;
   document.body.classList.remove("dialog-open");
+  const release = releaseEditModal;
+  releaseEditModal = null;
+  release?.({ restoreFocus: true });
   editingLogId = null;
   closeOpenSwipe();
 }

@@ -78,7 +78,9 @@ export function loadClinicianSummary() {
 function syncPresetUI() {
   document.querySelectorAll("#clin-presets button").forEach((b) => {
     const id = b.dataset.preset || b.dataset.days;
-    b.classList.toggle("active", id === activePreset);
+    const on = id === activePreset;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
   });
   const lastBtn = document.getElementById("btn-preset-last-visit");
   if (lastBtn) {
@@ -91,7 +93,9 @@ function syncPresetUI() {
 
 function syncPackFilterUI() {
   document.querySelectorAll("#clin-pack-filters button[data-pack-filter]").forEach((b) => {
-    b.classList.toggle("active", (b.dataset.packFilter || "all") === activePackFilter);
+    const on = (b.dataset.packFilter || "all") === activePackFilter;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
   });
 }
 
@@ -108,8 +112,9 @@ function renderPackFilters(filters) {
   box.innerHTML = list
     .map((f) => {
       const key = f.key || "all";
-      const on = key === activePackFilter ? " active" : "";
-      return `<button type="button" class="clin-pack-btn${on}" data-pack-filter="${escapeAttr(key)}">${escapeHtml(f.label || key)}</button>`;
+      const isActive = key === activePackFilter;
+      const on = isActive ? " active" : "";
+      return `<button type="button" class="clin-pack-btn${on}" aria-pressed="${isActive ? "true" : "false"}" data-pack-filter="${escapeAttr(key)}">${escapeHtml(f.label || key)}</button>`;
     })
     .join("");
 }

@@ -3,6 +3,7 @@ import { detectDeviceLabel, formatCodeDisplay, me, registerPasskey, updateProfil
 import { appConfirm } from "./dialog.js";
 import { invalidateTagCatalog } from "./tags.js";
 import { disablePush, enablePush, getPushStatus, isPushSupported } from "./push.js";
+import { readThemePreference, setThemePreference } from "./theme.js";
 
 let onProfileChange = null;
 let latestActiveCodeId = null;
@@ -23,6 +24,23 @@ export function initProfile(opts = {}) {
   document.getElementById("btn-export-csv")?.addEventListener("click", () => exportLogs("csv"));
   document.getElementById("btn-push-enable")?.addEventListener("click", onPushEnable);
   document.getElementById("btn-push-disable")?.addEventListener("click", onPushDisable);
+  document.getElementById("theme-picker")?.addEventListener("click", onThemePick);
+  syncThemePickerUI();
+}
+
+function syncThemePickerUI(pref = readThemePreference()) {
+  document.querySelectorAll("#theme-picker button[data-theme-option]").forEach((btn) => {
+    const on = btn.dataset.themeOption === pref;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+
+function onThemePick(e) {
+  const btn = e.target.closest("button[data-theme-option]");
+  if (!btn) return;
+  const { pref } = setThemePreference(btn.dataset.themeOption);
+  syncThemePickerUI(pref);
 }
 
 async function exportLogs(format) {
@@ -127,6 +145,7 @@ export async function refreshProfile() {
     await refreshDeviceCodes();
     await refreshPacks();
     await refreshPushStatus();
+    syncThemePickerUI();
     return user;
   } catch (err) {
     if (list) list.innerHTML = `<li class="empty-state">Could not load devices</li>`;

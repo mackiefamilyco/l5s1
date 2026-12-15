@@ -25,6 +25,12 @@ export function initNotifications() {
     if (panel.contains(e.target) || btn?.contains(e.target)) return;
     closePanel();
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && panelOpen) {
+      e.preventDefault();
+      closePanel({ restoreFocus: true });
+    }
+  });
 }
 
 export function startNotificationPolling() {
@@ -48,6 +54,7 @@ export function stopNotificationPolling() {
 
 async function togglePanel() {
   const panel = document.getElementById("notif-panel");
+  const btn = document.getElementById("btn-notifications");
   if (!panel) return;
   if (panelOpen) {
     closePanel();
@@ -55,13 +62,19 @@ async function togglePanel() {
   }
   panel.hidden = false;
   panelOpen = true;
+  if (btn) btn.setAttribute("aria-expanded", "true");
   await refreshNotifications();
 }
 
-function closePanel() {
+function closePanel({ restoreFocus = false } = {}) {
   const panel = document.getElementById("notif-panel");
+  const btn = document.getElementById("btn-notifications");
   if (panel) panel.hidden = true;
   panelOpen = false;
+  if (btn) {
+    btn.setAttribute("aria-expanded", "false");
+    if (restoreFocus) btn.focus();
+  }
 }
 
 export async function refreshUnreadBadge() {
@@ -93,18 +106,20 @@ export async function refreshNotifications() {
 function renderNotif(n) {
   const unread = !n.read_at;
   const when = n.created_at ? formatWhen(n.created_at) : "";
-  return `<li class="notif-item ${unread ? "is-unread" : ""}" data-id="${esc(n.id)}" data-kind="${esc(n.kind)}" data-patient="${esc(n.patient_id || "")}">
-    <div class="notif-item-main">
-      <strong class="notif-title">${esc(n.title)}</strong>
-      <span class="notif-body">${esc(n.body || "")}</span>
-      <time class="notif-when">${esc(when)}</time>
-    </div>
-    ${unread ? '<span class="notif-dot" aria-label="Unread"></span>' : ""}
+  return `<li class="notif-list-item">
+    <button type="button" class="notif-item ${unread ? "is-unread" : ""}" data-id="${esc(n.id)}" data-kind="${esc(n.kind)}" data-patient="${esc(n.patient_id || "")}">
+      <span class="notif-item-main">
+        <strong class="notif-title">${esc(n.title)}</strong>
+        <span class="notif-body">${esc(n.body || "")}</span>
+        <time class="notif-when">${esc(when)}</time>
+      </span>
+      ${unread ? '<span class="notif-dot" aria-label="Unread"></span>' : ""}
+    </button>
   </li>`;
 }
 
 async function onNotifClick(e) {
-  const item = e.target.closest(".notif-item");
+  const item = e.target.closest("button.notif-item");
   if (!item) return;
   const id = item.dataset.id;
   if (id && item.classList.contains("is-unread")) {
