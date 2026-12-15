@@ -91,6 +91,8 @@ func New(d Deps) *gin.Engine {
 			a.POST("/register/finish", authH.RegisterFinish)
 			a.POST("/login/begin", authH.LoginBegin)
 			a.POST("/login/finish", authH.LoginFinish)
+			a.POST("/login/discoverable/begin", authH.DiscoverableLoginBegin)
+			a.POST("/login/discoverable/finish", authH.DiscoverableLoginFinish)
 			a.POST("/logout", authH.Logout)
 			a.GET("/me", mw.RequireAuth(), authH.Me)
 			a.PATCH("/profile", mw.RequireAuth(), authH.PatchProfile)

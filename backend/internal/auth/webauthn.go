@@ -89,10 +89,13 @@ func (s *WebAuthnService) BeginRegistration(user *WAUser) (*protocol.CredentialC
 	}
 	opts := []webauthn.RegistrationOption{
 		webauthn.WithExclusions(exclude),
-		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred),
 		webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
 			UserVerification: protocol.VerificationPreferred,
 		}),
+		// Applied after WithAuthenticatorSelection (which replaces the struct)
+		// so new passkeys request discoverable storage while remaining compatible
+		// with non-resident security keys.
+		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred),
 		webauthn.WithConveyancePreference(protocol.PreferNoAttestation),
 	}
 	return s.WA.BeginRegistration(user, opts...)
@@ -111,6 +114,27 @@ func (s *WebAuthnService) BeginLogin(user *WAUser) (*protocol.CredentialAssertio
 // FinishLogin validates assertion; caller must persist updated SignCount.
 func (s *WebAuthnService) FinishLogin(user *WAUser, session webauthn.SessionData, response *protocol.ParsedCredentialAssertionData) (*webauthn.Credential, error) {
 	return s.WA.ValidateLogin(user, session, response)
+}
+
+// BeginDiscoverableLogin starts a usernameless passkey assertion ceremony.
+func (s *WebAuthnService) BeginDiscoverableLogin() (*protocol.CredentialAssertion, *webauthn.SessionData, error) {
+	return s.WA.BeginDiscoverableLogin(
+		webauthn.WithUserVerification(protocol.VerificationPreferred),
+	)
+}
+
+// FinishDiscoverableLogin validates a discoverable passkey assertion and returns
+// the resolved user and credential; caller must persist updated SignCount/UseCount.
+func (s *WebAuthnService) FinishDiscoverableLogin(handler webauthn.DiscoverableUserHandler, session webauthn.SessionData, response *protocol.ParsedCredentialAssertionData) (*WAUser, *webauthn.Credential, error) {
+	u, cred, err := s.WA.ValidatePasskeyLogin(handler, session, response)
+	if err != nil {
+		return nil, nil, err
+	}
+	waUser, ok := u.(*WAUser)
+	if !ok {
+		return nil, nil, fmt.Errorf("unexpected webauthn user type %T", u)
+	}
+	return waUser, cred, nil
 }
 
 // ToModelCredential maps a library credential into our GORM row.
