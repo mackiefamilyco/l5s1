@@ -270,6 +270,18 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	until := time.Now().UTC()
 	enabled := packs.ResolveEnabled(subject.EnabledPacks)
 
+	// Custom tags assigned to a condition pack via pack_key (include inactive
+	// tags so historical entries remain searchable under their pack focus).
+	customByPack := map[string][]string{}
+	var packAssignedTags []models.Tag
+	if err := h.DB.Select("key", "pack_key").Where("pack_key IS NOT NULL AND pack_key != ?", "").Find(&packAssignedTags).Error; err == nil {
+		for _, t := range packAssignedTags {
+			if t.PackKey != nil && *t.PackKey != "" {
+				customByPack[*t.PackKey] = append(customByPack[*t.PackKey], t.Key)
+			}
+		}
+	}
+
 	// Specialty / pack filter (cardiologist → heart, etc.)
 	packFilter := strings.ToLower(strings.TrimSpace(c.Query("pack")))
 	if packFilter == "all" {
@@ -285,6 +297,9 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		}
 		// Allow filter even if pack not currently enabled (history may still have tags)
 		packKeys = packs.TagKeysForPack(packFilter)
+		for _, ck := range customByPack[packFilter] {
+			packKeys[ck] = struct{}{}
+		}
 		packFilterLabel = p.Label
 	}
 
@@ -449,7 +464,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	base["min_pain"] = minP
 	base["max_pain"] = maxP
 	base["tag_counts"] = tagCounts
-	base["tag_groups"] = groupTagCountsByPack(tagCounts, groupEnabled)
+	base["tag_groups"] = groupTagCountsByPack(tagCounts, groupEnabled, customByPack)
 	base["pain_histogram"] = hist
 	base["days_covered"] = int(spanDays + 0.5)
 	base["entries_per_week"] = perWeek
@@ -457,8 +472,9 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	c.JSON(http.StatusOK, base)
 }
 
-// groupTagCountsByPack buckets frequency by enabled packs; leftovers → Other.
-func groupTagCountsByPack(counts map[string]int, enabled []string) []gin.H {
+// groupTagCountsByPack buckets frequency by enabled packs (including custom
+// tags assigned via pack_key); leftovers → Other.
+func groupTagCountsByPack(counts map[string]int, enabled []string, customByPack map[string][]string) []gin.H {
 	if len(counts) == 0 {
 		return []gin.H{}
 	}
@@ -480,11 +496,20 @@ func groupTagCountsByPack(counts map[string]int, enabled []string) []gin.H {
 			Count int
 		}
 		var pairs []pair
-		for _, tk := range p.TagKeys {
+		addKey := func(tk string) {
+			if _, dup := used[tk]; dup {
+				return
+			}
 			if n, ok := counts[tk]; ok && n > 0 {
 				pairs = append(pairs, pair{Key: tk, Count: n})
 				used[tk] = struct{}{}
 			}
+		}
+		for _, tk := range p.TagKeys {
+			addKey(tk)
+		}
+		for _, tk := range customByPack[p.Key] {
+			addKey(tk)
 		}
 		if len(pairs) == 0 {
 			continue

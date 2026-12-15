@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/l5s1/health-registry/internal/database"
 	"github.com/l5s1/health-registry/internal/middleware"
 	"github.com/l5s1/health-registry/internal/models"
+	"github.com/l5s1/health-registry/internal/packs"
 	"github.com/l5s1/health-registry/internal/services"
 	"gorm.io/gorm"
 )
@@ -472,12 +474,46 @@ func (h *AdminHandler) ListTagsAdmin(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"tags": out})
 }
 
+// optionalString distinguishes an omitted JSON field from an explicit null or string.
+type optionalString struct {
+	Set   bool
+	Value *string
+}
+
+func (o *optionalString) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if string(data) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	o.Value = &s
+	return nil
+}
+
+// validateTagPackKey normalizes an optional pack_key for custom tags.
+// Empty string clears the pack (nil, true); non-empty values must match packs.Catalog().
+func validateTagPackKey(raw string) (*string, bool) {
+	k := strings.ToLower(strings.TrimSpace(raw))
+	if k == "" {
+		return nil, true
+	}
+	if _, ok := packs.ByKey(k); !ok {
+		return nil, false
+	}
+	return &k, true
+}
+
 // CreateTag POST /api/admin/tags — custom (non-system) tags only
 func (h *AdminHandler) CreateTag(c *gin.Context) {
 	var req struct {
-		Key       string `json:"key"`
-		Label     string `json:"label"`
-		SortOrder int    `json:"sort_order"`
+		Key       string  `json:"key"`
+		Label     string  `json:"label"`
+		SortOrder int     `json:"sort_order"`
+		PackKey   *string `json:"pack_key"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
@@ -497,6 +533,15 @@ func (h *AdminHandler) CreateTag(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "that key is reserved for a default system tag"})
 		return
 	}
+	var packKey *string
+	if req.PackKey != nil {
+		pk, ok := validateTagPackKey(*req.PackKey)
+		if !ok {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pack_key"})
+			return
+		}
+		packKey = pk
+	}
 	sortOrder := req.SortOrder
 	if sortOrder == 0 {
 		var maxOrd int
@@ -509,6 +554,7 @@ func (h *AdminHandler) CreateTag(c *gin.Context) {
 		SortOrder: sortOrder,
 		IsActive:  true,
 		IsSystem:  false,
+		PackKey:   packKey,
 		CreatedAt: time.Now().UTC(),
 	}
 	if err := h.DB.Create(&tag).Error; err != nil {
@@ -518,7 +564,7 @@ func (h *AdminHandler) CreateTag(c *gin.Context) {
 	c.JSON(http.StatusCreated, tag)
 }
 
-// PatchTag PATCH /api/admin/tags/:id — enable/disable, rename; system keys immutable
+// PatchTag PATCH /api/admin/tags/:id — enable/disable, rename, set pack; system keys/packs immutable
 func (h *AdminHandler) PatchTag(c *gin.Context) {
 	id := c.Param("id")
 	var tag models.Tag
@@ -527,10 +573,11 @@ func (h *AdminHandler) PatchTag(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Key       *string `json:"key"`
-		Label     *string `json:"label"`
-		SortOrder *int    `json:"sort_order"`
-		IsActive  *bool   `json:"is_active"`
+		Key       *string        `json:"key"`
+		Label     *string        `json:"label"`
+		SortOrder *int           `json:"sort_order"`
+		IsActive  *bool          `json:"is_active"`
+		PackKey   optionalString `json:"pack_key"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
@@ -560,6 +607,26 @@ func (h *AdminHandler) PatchTag(c *gin.Context) {
 			return
 		}
 		updates["key"] = k
+	}
+	if req.PackKey.Set {
+		if tag.IsSystem {
+			c.JSON(http.StatusForbidden, gin.H{"error": "cannot change pack of a default system tag"})
+			return
+		}
+		if req.PackKey.Value == nil {
+			updates["pack_key"] = nil
+		} else {
+			pk, ok := validateTagPackKey(*req.PackKey.Value)
+			if !ok {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pack_key"})
+				return
+			}
+			if pk == nil {
+				updates["pack_key"] = nil
+			} else {
+				updates["pack_key"] = *pk
+			}
+		}
 	}
 	if req.SortOrder != nil {
 		updates["sort_order"] = *req.SortOrder

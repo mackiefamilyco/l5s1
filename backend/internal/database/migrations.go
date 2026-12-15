@@ -21,6 +21,20 @@ func (MigrationState) TableName() string { return "migration_state" }
 // GrantAccess flipped to 'partner' (see restorePartnerRoles).
 const MigrationPartnerRoles = "beta36-restore-patient-roles"
 
+// MigrationTagsPackKey adds the nullable pack_key column on tags so custom
+// admin tags can belong to a condition pack (existing rows remain NULL).
+const MigrationTagsPackKey = "beta36-tags-pack-key"
+
+type oneTimeMigration struct {
+	name string
+	fn   func(tx *gorm.DB) (int64, error)
+}
+
+var oneTimeMigrations = []oneTimeMigration{
+	{name: MigrationPartnerRoles, fn: restorePartnerRoles},
+	{name: MigrationTagsPackKey, fn: ensureTagsPackKeyColumn},
+}
+
 // migrationsPending reports whether any one-time migration of this release
 // has not been recorded yet, for a database that already has user data.
 func migrationsPending(db *gorm.DB) (bool, error) {
@@ -31,16 +45,25 @@ func migrationsPending(db *gorm.DB) (bool, error) {
 	if !m.HasTable(&MigrationState{}) {
 		return true, nil
 	}
+	names := make([]string, len(oneTimeMigrations))
+	for i, mig := range oneTimeMigrations {
+		names[i] = mig.name
+	}
 	var n int64
-	if err := db.Model(&MigrationState{}).Where("name = ?", MigrationPartnerRoles).Count(&n).Error; err != nil {
+	if err := db.Model(&MigrationState{}).Where("name IN ?", names).Count(&n).Error; err != nil {
 		return false, err
 	}
-	return n == 0, nil
+	return int(n) < len(oneTimeMigrations), nil
 }
 
 // runOneTimeMigrations executes each pending migration once and records it.
 func runOneTimeMigrations(db *gorm.DB) error {
-	return runOnce(db, MigrationPartnerRoles, restorePartnerRoles)
+	for _, mig := range oneTimeMigrations {
+		if err := runOnce(db, mig.name, mig.fn); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func runOnce(db *gorm.DB, name string, fn func(tx *gorm.DB) (int64, error)) error {
@@ -89,5 +112,20 @@ WHERE role = ?
   )
   AND (id IN (SELECT partner_id FROM partner_accesses) OR id IN (SELECT patient_id FROM partner_accesses))`,
 		models.RolePatient, models.RolePartner)
+	return res.RowsAffected, res.Error
+}
+
+// ensureTagsPackKeyColumn guarantees the nullable pack_key column exists on
+// tags and normalizes any empty string to NULL, leaving existing rows untouched.
+func ensureTagsPackKeyColumn(tx *gorm.DB) (int64, error) {
+	if !tx.Migrator().HasTable("tags") {
+		return 0, nil
+	}
+	if !tx.Migrator().HasColumn(&models.Tag{}, "pack_key") {
+		if err := tx.Exec(`ALTER TABLE tags ADD COLUMN pack_key text`).Error; err != nil {
+			return 0, err
+		}
+	}
+	res := tx.Exec(`UPDATE tags SET pack_key = NULL WHERE pack_key = ''`)
 	return res.RowsAffected, res.Error
 }

@@ -190,32 +190,13 @@ func (h *PartnerHandler) PatientTags(c *gin.Context) {
 		return
 	}
 	enabled := packs.ResolveEnabled(patient.EnabledPacks)
-	effective := packs.EffectiveKeys(enabled)
-	assigned := packs.AssignedSystemKeys()
 
 	var tags []models.Tag
 	if err := h.DB.Where("is_active = ?", true).Order("sort_order asc, label asc").Find(&tags).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "list tags failed"})
 		return
 	}
-	out := make([]models.Tag, 0, len(tags))
-	byKey := map[string]models.Tag{}
-	for _, t := range tags {
-		if !t.IsSystem {
-			out = append(out, t)
-			byKey[t.Key] = t
-			continue
-		}
-		if _, inPack := assigned[t.Key]; !inPack {
-			out = append(out, t)
-			byKey[t.Key] = t
-			continue
-		}
-		if _, ok := effective[t.Key]; ok {
-			out = append(out, t)
-			byKey[t.Key] = t
-		}
-	}
+	out, byKey := filterActiveTagsForPacks(tags, enabled)
 	// Groups for UI (same shape as patient check-in)
 	groups := buildTagGroups(enabled, byKey)
 	c.JSON(http.StatusOK, gin.H{

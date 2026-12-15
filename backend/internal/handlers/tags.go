@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"sort"
 
 	"github.com/gin-gonic/gin"
 	"github.com/l5s1/health-registry/internal/middleware"
@@ -33,8 +34,6 @@ func (h *TagsHandler) ListActive(c *gin.Context) {
 	}
 
 	enabled := packs.ResolveEnabled(user.EnabledPacks)
-	effective := packs.EffectiveKeys(enabled)
-	assigned := packs.AssignedSystemKeys()
 
 	var tags []models.Tag
 	if err := h.DB.Where("is_active = ?", true).Order("sort_order asc, label asc").Find(&tags).Error; err != nil {
@@ -42,25 +41,7 @@ func (h *TagsHandler) ListActive(c *gin.Context) {
 		return
 	}
 
-	out := make([]models.Tag, 0, len(tags))
-	byKey := map[string]models.Tag{}
-	for _, t := range tags {
-		if !t.IsSystem {
-			out = append(out, t)
-			byKey[t.Key] = t
-			continue
-		}
-		if _, inPack := assigned[t.Key]; !inPack {
-			out = append(out, t)
-			byKey[t.Key] = t
-			continue
-		}
-		if _, ok := effective[t.Key]; ok {
-			out = append(out, t)
-			byKey[t.Key] = t
-		}
-	}
-
+	out, byKey := filterActiveTagsForPacks(tags, enabled)
 	groups := buildTagGroups(enabled, byKey)
 	onlyGeneral := len(enabled) == 0
 	// Count optional condition tags (non-general)
@@ -80,7 +61,56 @@ func (h *TagsHandler) ListActive(c *gin.Context) {
 	})
 }
 
-// buildTagGroups orders chips: always-on packs, then enabled optional packs, then Other.
+// filterActiveTagsForPacks selects active tags visible for the given enabled
+// optional packs: always-on/enabled system tags, custom tags whose pack_key is
+// always-on or enabled, and unassigned custom tags (pack_key NULL).
+func filterActiveTagsForPacks(tags []models.Tag, enabled []string) ([]models.Tag, map[string]models.Tag) {
+	effective := packs.EffectiveKeys(enabled)
+	assigned := packs.AssignedSystemKeys()
+	enSet := map[string]bool{}
+	for _, k := range enabled {
+		enSet[k] = true
+	}
+
+	out := make([]models.Tag, 0, len(tags))
+	byKey := make(map[string]models.Tag, len(tags))
+	for _, t := range tags {
+		if !t.IsSystem {
+			if t.PackKey != nil && *t.PackKey != "" {
+				if p, ok := packs.ByKey(*t.PackKey); ok {
+					if !p.AlwaysOn && !enSet[p.Key] {
+						continue
+					}
+				}
+			}
+			out = append(out, t)
+			byKey[t.Key] = t
+			continue
+		}
+		if _, inPack := assigned[t.Key]; !inPack {
+			out = append(out, t)
+			byKey[t.Key] = t
+			continue
+		}
+		if _, ok := effective[t.Key]; ok {
+			out = append(out, t)
+			byKey[t.Key] = t
+		}
+	}
+	return out, byKey
+}
+
+func sortTags(list []models.Tag) {
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].SortOrder != list[j].SortOrder {
+			return list[i].SortOrder < list[j].SortOrder
+		}
+		return list[i].Label < list[j].Label
+	})
+}
+
+// buildTagGroups orders chips: always-on packs, then enabled optional packs
+// (including custom tags assigned to each pack via pack_key), then More.
 func buildTagGroups(enabled []string, byKey map[string]models.Tag) []tagGroupOut {
 	used := map[string]struct{}{}
 	enSet := map[string]struct{}{}
@@ -104,16 +134,28 @@ func buildTagGroups(enabled []string, byKey map[string]models.Tag) []tagGroupOut
 			list = append(list, t)
 			used[tk] = struct{}{}
 		}
+		var customInPack []models.Tag
+		for k, t := range byKey {
+			if _, ok := used[k]; ok {
+				continue
+			}
+			if t.PackKey != nil && *t.PackKey == p.Key {
+				customInPack = append(customInPack, t)
+				used[k] = struct{}{}
+			}
+		}
+		if len(customInPack) > 0 {
+			sortTags(customInPack)
+			list = append(list, customInPack...)
+		}
 		if len(list) == 0 {
 			continue
 		}
 		groups = append(groups, tagGroupOut{Key: p.Key, Label: p.Label, Tags: list})
 	}
 
-	// Custom + any leftover system tags
+	// Unassigned custom tags (pack_key NULL) + any leftover tags
 	var other []models.Tag
-	// Stable order: iterate catalog order then remaining by sort already in byKey values
-	// Collect unused keys from byKey
 	for k, t := range byKey {
 		if _, ok := used[k]; ok {
 			continue
@@ -121,15 +163,7 @@ func buildTagGroups(enabled []string, byKey map[string]models.Tag) []tagGroupOut
 		other = append(other, t)
 	}
 	if len(other) > 0 {
-		// sort by SortOrder
-		for i := 0; i < len(other); i++ {
-			for j := i + 1; j < len(other); j++ {
-				if other[j].SortOrder < other[i].SortOrder ||
-					(other[j].SortOrder == other[i].SortOrder && other[j].Label < other[i].Label) {
-					other[i], other[j] = other[j], other[i]
-				}
-			}
-		}
+		sortTags(other)
 		groups = append(groups, tagGroupOut{Key: "other", Label: "More", Tags: other})
 	}
 	return groups
@@ -149,6 +183,18 @@ func (h *TagsHandler) ListPacks(c *gin.Context) {
 		enSet[k] = true
 	}
 
+	// Include active custom tags assigned to a pack via pack_key.
+	customByPack := map[string][]string{}
+	var customTags []models.Tag
+	if err := h.DB.Where("is_active = ? AND pack_key IS NOT NULL AND pack_key != ?", true, "").
+		Order("sort_order asc, label asc").Find(&customTags).Error; err == nil {
+		for _, t := range customTags {
+			if t.PackKey != nil && *t.PackKey != "" {
+				customByPack[*t.PackKey] = append(customByPack[*t.PackKey], t.Key)
+			}
+		}
+	}
+
 	type packOut struct {
 		Key         string   `json:"key"`
 		Label       string   `json:"label"`
@@ -161,14 +207,27 @@ func (h *TagsHandler) ListPacks(c *gin.Context) {
 	out := make([]packOut, 0, len(packs.Catalog()))
 	for _, p := range packs.Catalog() {
 		on := p.AlwaysOn || enSet[p.Key]
+		keys := append([]string{}, p.TagKeys...)
+		if extras := customByPack[p.Key]; len(extras) > 0 {
+			seen := make(map[string]struct{}, len(keys))
+			for _, k := range keys {
+				seen[k] = struct{}{}
+			}
+			for _, k := range extras {
+				if _, dup := seen[k]; !dup {
+					keys = append(keys, k)
+					seen[k] = struct{}{}
+				}
+			}
+		}
 		out = append(out, packOut{
 			Key:         p.Key,
 			Label:       p.Label,
 			Description: p.Description,
 			AlwaysOn:    p.AlwaysOn,
 			Enabled:     on,
-			TagKeys:     p.TagKeys,
-			TagCount:    len(p.TagKeys),
+			TagKeys:     keys,
+			TagCount:    len(keys),
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{
