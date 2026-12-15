@@ -94,6 +94,10 @@ func New(d Deps) *gin.Engine {
 			a.POST("/logout", authH.Logout)
 			a.GET("/me", mw.RequireAuth(), authH.Me)
 			a.PATCH("/profile", mw.RequireAuth(), authH.PatchProfile)
+			a.GET("/last-visits", mw.RequireAuth(), authH.GetLastVisits)
+			a.GET("/last-visits/:pack", mw.RequireAuth(), authH.GetPackLastVisit)
+			a.PUT("/last-visits/:pack", mw.RequireAuth(), authH.PutPackLastVisit)
+			a.DELETE("/last-visits/:pack", mw.RequireAuth(), authH.DeletePackLastVisit)
 			a.PATCH("/devices/:credId", mw.RequireAuth(), authH.RenameDevice)
 			a.DELETE("/devices/:credId", mw.RequireAuth(), authH.RevokeDevice)
 			// Multi-device bootstrap: mint short-lived codes on a trusted device
@@ -146,6 +150,8 @@ func New(d Deps) *gin.Engine {
 			partner.GET("/patients/:id/logs", partnerH.PatientLogs)
 			partner.GET("/patients/:id/tags", partnerH.PatientTags)
 			partner.POST("/patients/:id/observations", partnerH.CreateObservation)
+			partner.PATCH("/patients/:id/observations/:obsId", partnerH.UpdateObservation)
+			partner.DELETE("/patients/:id/observations/:obsId", partnerH.DeleteObservation)
 		}
 
 		// Admin workspace

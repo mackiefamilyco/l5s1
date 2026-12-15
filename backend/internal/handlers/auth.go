@@ -633,6 +633,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		"current_credential_id": currentCred,
 		"enabled_packs":         enabledPacks,
 		"last_visit_at":         user.LastVisitAt,
+		"last_visit_by_pack":    models.ParseLastVisitByPack(user.LastVisitByPack),
 		"devices":               devicesJSON(user.Credentials, currentCred),
 	})
 }
@@ -717,12 +718,176 @@ func (h *AuthHandler) PatchProfile(c *gin.Context) {
 	}
 	h.DB.First(&user, "id = ?", userID)
 	c.JSON(http.StatusOK, gin.H{
-		"id":            user.ID,
-		"username":      user.Username,
-		"email":         user.Email,
-		"display_name":  user.DisplayName,
-		"role":          user.Role,
-		"last_visit_at": user.LastVisitAt,
+		"id":                 user.ID,
+		"username":           user.Username,
+		"email":              user.Email,
+		"display_name":       user.DisplayName,
+		"role":               user.Role,
+		"last_visit_at":      user.LastVisitAt,
+		"last_visit_by_pack": models.ParseLastVisitByPack(user.LastVisitByPack),
+	})
+}
+
+func validConditionPackKey(raw string) (string, bool) {
+	key := strings.ToLower(strings.TrimSpace(raw))
+	p, ok := packs.ByKey(key)
+	if !ok || p.AlwaysOn {
+		return "", false
+	}
+	return key, true
+}
+
+// GetLastVisits returns the caller's global and per-condition last-visit dates.
+// GET /api/auth/last-visits
+func (h *AuthHandler) GetLastVisits(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	var user models.User
+	if err := h.DB.Select("id", "last_visit_at", "last_visit_by_pack").First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"last_visit_at":      user.LastVisitAt,
+		"last_visit_by_pack": models.ParseLastVisitByPack(user.LastVisitByPack),
+	})
+}
+
+// GetPackLastVisit returns the caller's last-visit date for one condition pack
+// (along with the effective fallback date from last_visit_at).
+// GET /api/auth/last-visits/:pack
+func (h *AuthHandler) GetPackLastVisit(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	packKey, ok := validConditionPackKey(c.Param("pack"))
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pack"})
+		return
+	}
+	var user models.User
+	if err := h.DB.Select("id", "last_visit_at", "last_visit_by_pack").First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+		return
+	}
+	byPack := models.ParseLastVisitByPack(user.LastVisitByPack)
+	var packDate *string
+	var effective *string
+	source := "none"
+	if d, exists := byPack[packKey]; exists && d != "" {
+		dc := d
+		packDate = &dc
+		effective = &dc
+		source = "pack"
+	} else if user.LastVisitAt != nil {
+		d := user.LastVisitAt.UTC().Format("2006-01-02")
+		effective = &d
+		source = "default"
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"pack":           packKey,
+		"date":           packDate,
+		"effective_date": effective,
+		"source":         source,
+	})
+}
+
+// PutPackLastVisit sets or clears (when date is "") a condition pack's
+// last-visit calendar date (YYYY-MM-DD, stored without timezone shift).
+// PUT /api/auth/last-visits/:pack
+func (h *AuthHandler) PutPackLastVisit(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	packKey, ok := validConditionPackKey(c.Param("pack"))
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pack"})
+		return
+	}
+	var req struct {
+		Date *string `json:"date"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+		return
+	}
+	if req.Date == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "date required (YYYY-MM-DD, or empty string to clear)"})
+		return
+	}
+	raw := strings.TrimSpace(*req.Date)
+	var savedDate *string
+	if raw != "" {
+		utc, err := parseLastVisit(raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid date (use YYYY-MM-DD)"})
+			return
+		}
+		if utc.Before(time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "date must be on or after 1900-01-01"})
+			return
+		}
+		if utc.After(time.Now().UTC().Add(24 * time.Hour)) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "last visit cannot be in the far future"})
+			return
+		}
+		cal := utc.UTC().Format("2006-01-02")
+		savedDate = &cal
+	}
+
+	var user models.User
+	if err := h.DB.Select("id", "last_visit_at", "last_visit_by_pack").First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+		return
+	}
+	byPack := models.ParseLastVisitByPack(user.LastVisitByPack)
+	if savedDate == nil {
+		delete(byPack, packKey)
+	} else {
+		byPack[packKey] = *savedDate
+	}
+	encoded, err := models.EncodeLastVisitByPack(byPack)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "encode failed"})
+		return
+	}
+	if err := h.DB.Model(&models.User{}).Where("id = ?", userID).Update("last_visit_by_pack", encoded).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "update failed"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"pack":               packKey,
+		"date":               savedDate,
+		"last_visit_at":      user.LastVisitAt,
+		"last_visit_by_pack": byPack,
+	})
+}
+
+// DeletePackLastVisit clears a condition pack's last-visit date.
+// DELETE /api/auth/last-visits/:pack
+func (h *AuthHandler) DeletePackLastVisit(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	packKey, ok := validConditionPackKey(c.Param("pack"))
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pack"})
+		return
+	}
+	var user models.User
+	if err := h.DB.Select("id", "last_visit_at", "last_visit_by_pack").First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+		return
+	}
+	byPack := models.ParseLastVisitByPack(user.LastVisitByPack)
+	delete(byPack, packKey)
+	encoded, err := models.EncodeLastVisitByPack(byPack)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "encode failed"})
+		return
+	}
+	if err := h.DB.Model(&models.User{}).Where("id = ?", userID).Update("last_visit_by_pack", encoded).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "update failed"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"pack":               packKey,
+		"date":               nil,
+		"last_visit_at":      user.LastVisitAt,
+		"last_visit_by_pack": byPack,
 	})
 }
 

@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +18,58 @@ import (
 	"gorm.io/gorm"
 )
 
+var (
+	minLogCreatedAt  = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	maxLogFutureSkew = 2 * time.Minute
+	clientKeyRe      = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+)
+
+// parseClientKey validates an optional client idempotency key.
+// Nil or empty string resolves to nil (stored as SQL NULL).
+func parseClientKey(raw *string) (*string, error) {
+	if raw == nil || *raw == "" {
+		return nil, nil
+	}
+	if !clientKeyRe.MatchString(*raw) {
+		return nil, errors.New("client_key must be 1–64 chars: letters, numbers, _ or -")
+	}
+	v := *raw
+	return &v, nil
+}
+
+func isUniqueConstraintErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint failed") || strings.Contains(msg, "constraint failed: unique")
+}
+
+// parseLogCreatedAt parses an RFC3339 timestamp for log/observation backdating,
+// normalizes it to UTC, and rejects timestamps before 2000-01-01 or more than
+// 2 minutes in the future.
+func parseLogCreatedAt(raw string, now time.Time) (time.Time, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, errors.New("invalid created_at (use RFC3339)")
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}, errors.New("invalid created_at (use RFC3339)")
+	}
+	utc := t.UTC()
+	if utc.Before(minLogCreatedAt) {
+		return time.Time{}, errors.New("created_at must be on or after 2000-01-01")
+	}
+	if utc.After(now.UTC().Add(maxLogFutureSkew)) {
+		return time.Time{}, errors.New("created_at cannot be in the future")
+	}
+	return utc, nil
+}
+
 // HealthHandler manages patient health logs and clinician summaries.
 type HealthHandler struct {
 	DB     *gorm.DB
@@ -25,9 +79,11 @@ type HealthHandler struct {
 }
 
 type createLogRequest struct {
-	PainLevel  int    `json:"pain_level" binding:"required,min=1,max=10"`
-	ShortNotes string `json:"short_notes"`
-	Tags       string `json:"tags"`
+	PainLevel  *int    `json:"pain_level"`
+	ShortNotes string  `json:"short_notes"`
+	Tags       string  `json:"tags"`
+	CreatedAt  *string `json:"created_at"`
+	ClientKey  *string `json:"client_key"`
 }
 
 // CreateLog records a patient self-entry.
@@ -36,19 +92,60 @@ func (h *HealthHandler) CreateLog(c *gin.Context) {
 	userID := c.GetString(middleware.ContextUserID)
 	var req createLogRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level 1-10 required"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 		return
+	}
+	if req.PainLevel == nil || *req.PainLevel < 0 || *req.PainLevel > 10 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level 0-10 required"})
+		return
+	}
+	clientKey, err := parseClientKey(req.ClientKey)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	now := time.Now().UTC()
+	createdAt := now
+	if req.CreatedAt != nil && strings.TrimSpace(*req.CreatedAt) != "" {
+		parsed, err := parseLogCreatedAt(*req.CreatedAt, now)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		createdAt = parsed
+	}
+	if clientKey != nil {
+		var existing models.HealthLog
+		err := h.DB.Where("user_id = ? AND author_id = ? AND client_key = ?", userID, userID, *clientKey).First(&existing).Error
+		if err == nil {
+			c.JSON(http.StatusOK, existing)
+			return
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check idempotency key"})
+			return
+		}
 	}
 	log := models.HealthLog{
 		UserID:        userID,
 		AuthorID:      userID,
-		PainLevel:     req.PainLevel,
+		PainLevel:     *req.PainLevel,
 		ShortNotes:    strings.TrimSpace(req.ShortNotes),
 		Tags:          strings.TrimSpace(req.Tags),
 		IsObservation: false,
-		CreatedAt:     time.Now().UTC(),
+		ClientKey:     clientKey,
+		CreatedAt:     createdAt,
 	}
 	if err := h.DB.Create(&log).Error; err != nil {
+		if clientKey != nil && isUniqueConstraintErr(err) {
+			var existing models.HealthLog
+			if h.DB.Where("user_id = ? AND author_id = ? AND client_key = ?", userID, userID, *clientKey).First(&existing).Error == nil {
+				c.JSON(http.StatusOK, existing)
+				return
+			}
+			c.JSON(http.StatusConflict, gin.H{"error": "client_key already in use"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save log"})
 		return
 	}
@@ -85,6 +182,7 @@ func (h *HealthHandler) UpdateLog(c *gin.Context) {
 		PainLevel  *int    `json:"pain_level"`
 		ShortNotes *string `json:"short_notes"`
 		Tags       *string `json:"tags"`
+		CreatedAt  *string `json:"created_at"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
@@ -92,8 +190,8 @@ func (h *HealthHandler) UpdateLog(c *gin.Context) {
 	}
 	updates := map[string]interface{}{}
 	if req.PainLevel != nil {
-		if *req.PainLevel < 1 || *req.PainLevel > 10 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level must be 1–10"})
+		if *req.PainLevel < 0 || *req.PainLevel > 10 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level must be 0–10"})
 			return
 		}
 		updates["pain_level"] = *req.PainLevel
@@ -103,6 +201,14 @@ func (h *HealthHandler) UpdateLog(c *gin.Context) {
 	}
 	if req.Tags != nil {
 		updates["tags"] = strings.TrimSpace(*req.Tags)
+	}
+	if req.CreatedAt != nil {
+		parsed, err := parseLogCreatedAt(*req.CreatedAt, time.Now().UTC())
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		updates["created_at"] = parsed
 	}
 	if len(updates) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "no updates"})
@@ -236,9 +342,21 @@ func (h *HealthHandler) ListLogs(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"logs": logs})
 }
 
+// DailyPainStat aggregates entries for one UTC calendar day (YYYY-MM-DD).
+// AvgPain, MinPain, and MaxPain exclude pain_level 0 and are nil when PainCount == 0.
+type DailyPainStat struct {
+	Date      string   `json:"date"`
+	Count     int      `json:"count"`
+	PainCount int      `json:"pain_count"`
+	AvgPain   *float64 `json:"avg_pain"`
+	MinPain   *int     `json:"min_pain"`
+	MaxPain   *int     `json:"max_pain"`
+}
+
 // Summary computes clinician-style aggregates since a date (default 90d).
 // GET /api/logs/summary?since=&since_last_visit=1&pack=&patient_id=
 // pack= filters to entries that include any tag from that condition pack (e.g. heart).
+// Partners with a partner_access row for patient_id may fetch that patient's summary.
 func (h *HealthHandler) Summary(c *gin.Context) {
 	userID := c.GetString(middleware.ContextUserID)
 	subjectID := userID
@@ -246,31 +364,22 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		subjectID = pid
 		role := c.GetString(middleware.ContextRole)
 		if subjectID != userID && role != models.RoleAdmin {
-			c.JSON(http.StatusForbidden, gin.H{"error": "use partner endpoints for other patients"})
-			return
+			var n int64
+			if err := h.DB.Model(&models.PartnerAccess{}).
+				Where("partner_id = ? AND patient_id = ?", userID, subjectID).
+				Count(&n).Error; err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "access check failed"})
+				return
+			}
+			if n == 0 {
+				c.JSON(http.StatusForbidden, gin.H{"error": "no access to this patient"})
+				return
+			}
 		}
 	}
 
-	var subject models.User
-	_ = h.DB.Select("id", "username", "display_name", "enabled_packs", "last_visit_at").
-		First(&subject, "id = ?", subjectID)
-
-	since := time.Now().UTC().AddDate(0, 0, -90)
-	sinceSource := "default_90d"
-	if s := c.Query("since"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			since = t.UTC()
-			sinceSource = "query"
-		}
-	} else if c.Query("since_last_visit") == "1" && subject.LastVisitAt != nil {
-		since = subject.LastVisitAt.UTC()
-		sinceSource = "last_visit"
-	}
-
-	until := time.Now().UTC()
-	enabled := packs.ResolveEnabled(subject.EnabledPacks)
-
-	// Specialty / pack filter (cardiologist → heart, etc.)
+	// Specialty / pack filter (cardiologist → heart, etc.) — validated before
+	// resolving since_last_visit so a pack-specific last-visit date can be used.
 	packFilter := strings.ToLower(strings.TrimSpace(c.Query("pack")))
 	if packFilter == "all" {
 		packFilter = ""
@@ -287,6 +396,43 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		packKeys = packs.TagKeysForPack(packFilter)
 		packFilterLabel = p.Label
 	}
+
+	var subject models.User
+	_ = h.DB.Select("id", "username", "display_name", "enabled_packs", "last_visit_at", "last_visit_by_pack").
+		First(&subject, "id = ?", subjectID)
+
+	lastVisitByPack := models.ParseLastVisitByPack(subject.LastVisitByPack)
+	var effectiveLastVisit *time.Time
+	lastVisitSource := "none"
+	if packFilter != "" {
+		if rawDate, ok := lastVisitByPack[packFilter]; ok && rawDate != "" {
+			if t, err := parseLastVisit(rawDate); err == nil {
+				utc := t.UTC()
+				effectiveLastVisit = &utc
+				lastVisitSource = "pack"
+			}
+		}
+	}
+	if effectiveLastVisit == nil && subject.LastVisitAt != nil {
+		utc := subject.LastVisitAt.UTC()
+		effectiveLastVisit = &utc
+		lastVisitSource = "default"
+	}
+
+	since := time.Now().UTC().AddDate(0, 0, -90)
+	sinceSource := "default_90d"
+	if s := c.Query("since"); s != "" {
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			since = t.UTC()
+			sinceSource = "query"
+		}
+	} else if c.Query("since_last_visit") == "1" && effectiveLastVisit != nil {
+		since = effectiveLastVisit.UTC()
+		sinceSource = "last_visit"
+	}
+
+	until := time.Now().UTC()
+	enabled := packs.ResolveEnabled(subject.EnabledPacks)
 
 	// Summary focus chips: all condition packs (not only currently enabled),
 	// so a visit can still filter to Heart/UC history even if that pack is off for check-in.
@@ -368,23 +514,28 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	}
 
 	base := gin.H{
-		"since":             since,
-		"until":             until,
-		"since_source":      sinceSource,
-		"last_visit_at":     subject.LastVisitAt,
-		"patient_name":      subject.Display(),
-		"pack_filter":       packFilter,
-		"pack_filter_label": packFilterLabel,
-		"pack_filters":      filterOut,
-		"enabled_packs":     enabled,
-		"days_covered":      0,
-		"entries_per_week":  0,
-		"observations":      obsOut,
-		"observation_count": len(obsOut),
+		"since":                   since,
+		"until":                   until,
+		"since_source":            sinceSource,
+		"last_visit_at":           subject.LastVisitAt,
+		"last_visit_by_pack":      lastVisitByPack,
+		"effective_last_visit_at": effectiveLastVisit,
+		"last_visit_source":       lastVisitSource,
+		"patient_id":              subjectID,
+		"patient_name":            subject.Display(),
+		"pack_filter":             packFilter,
+		"pack_filter_label":       packFilterLabel,
+		"pack_filters":            filterOut,
+		"enabled_packs":           enabled,
+		"days_covered":            0,
+		"entries_per_week":        0,
+		"observations":            obsOut,
+		"observation_count":       len(obsOut),
 	}
 
 	if len(logs) == 0 {
 		base["count"] = 0
+		base["pain_count"] = 0
 		base["avg_pain"] = 0
 		base["min_pain"] = 0
 		base["max_pain"] = 0
@@ -392,6 +543,8 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		base["tag_groups"] = []gin.H{}
 		base["pain_histogram"] = emptyHist
 		base["trend"] = []gin.H{}
+		base["daily"] = []DailyPainStat{}
+		base["worst_day"] = nil
 		spanDays := until.Sub(since).Hours() / 24
 		if spanDays < 1 {
 			spanDays = 1
@@ -401,20 +554,49 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		return
 	}
 
-	sum, minP, maxP := 0, logs[0].PainLevel, logs[0].PainLevel
+	type dayBucket struct {
+		date      string
+		count     int
+		painCount int
+		painSum   int
+		minPain   int
+		maxPain   int
+	}
+	dayBuckets := map[string]*dayBucket{}
+	var dayOrder []string
+
+	painSum, painCount, minP, maxP := 0, 0, 0, 0
 	tagCounts := map[string]int{}
 	hist := make([]int, 11)
 	trend := make([]gin.H, 0, len(logs))
 	for _, l := range logs {
-		sum += l.PainLevel
-		if l.PainLevel < minP {
-			minP = l.PainLevel
+		dayKey := l.CreatedAt.UTC().Format("2006-01-02")
+		b, exists := dayBuckets[dayKey]
+		if !exists {
+			b = &dayBucket{date: dayKey}
+			dayBuckets[dayKey] = b
+			dayOrder = append(dayOrder, dayKey)
 		}
-		if l.PainLevel > maxP {
-			maxP = l.PainLevel
-		}
+		b.count++
 		if l.PainLevel >= 1 && l.PainLevel <= 10 {
+			painSum += l.PainLevel
+			if painCount == 0 || l.PainLevel < minP {
+				minP = l.PainLevel
+			}
+			if painCount == 0 || l.PainLevel > maxP {
+				maxP = l.PainLevel
+			}
+			painCount++
 			hist[l.PainLevel]++
+
+			b.painSum += l.PainLevel
+			if b.painCount == 0 || l.PainLevel < b.minPain {
+				b.minPain = l.PainLevel
+			}
+			if b.painCount == 0 || l.PainLevel > b.maxPain {
+				b.maxPain = l.PainLevel
+			}
+			b.painCount++
 		}
 		for _, t := range strings.Split(l.Tags, ",") {
 			t = strings.TrimSpace(t)
@@ -438,14 +620,48 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		})
 	}
 
+	sort.Strings(dayOrder)
+	daily := make([]DailyPainStat, 0, len(dayOrder))
+	var worstDay *DailyPainStat
+	for _, dk := range dayOrder {
+		b := dayBuckets[dk]
+		st := DailyPainStat{
+			Date:      b.date,
+			Count:     b.count,
+			PainCount: b.painCount,
+		}
+		if b.painCount > 0 {
+			avg := float64(b.painSum) / float64(b.painCount)
+			mn := b.minPain
+			mx := b.maxPain
+			st.AvgPain = &avg
+			st.MinPain = &mn
+			st.MaxPain = &mx
+
+			if worstDay == nil ||
+				*st.MaxPain > *worstDay.MaxPain ||
+				(*st.MaxPain == *worstDay.MaxPain && *st.AvgPain > *worstDay.AvgPain) ||
+				(*st.MaxPain == *worstDay.MaxPain && *st.AvgPain == *worstDay.AvgPain && st.Date > worstDay.Date) {
+				cp := st
+				worstDay = &cp
+			}
+		}
+		daily = append(daily, st)
+	}
+
 	spanDays := until.Sub(since).Hours() / 24
 	if spanDays < 1 {
 		spanDays = 1
 	}
 	perWeek := float64(len(logs)) / spanDays * 7
+	avgPain := 0.0
+	if painCount > 0 {
+		avgPain = float64(painSum) / float64(painCount)
+	}
 
 	base["count"] = len(logs)
-	base["avg_pain"] = float64(sum) / float64(len(logs))
+	base["pain_count"] = painCount
+	base["avg_pain"] = avgPain
 	base["min_pain"] = minP
 	base["max_pain"] = maxP
 	base["tag_counts"] = tagCounts
@@ -454,6 +670,8 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	base["days_covered"] = int(spanDays + 0.5)
 	base["entries_per_week"] = perWeek
 	base["trend"] = trend
+	base["daily"] = daily
+	base["worst_day"] = worstDay
 	c.JSON(http.StatusOK, base)
 }
 

@@ -52,7 +52,10 @@ func (n *Notify) PatientLoggedIn(patientID string, log models.HealthLog) {
 	label := n.userLabel(patientID)
 	title := fmt.Sprintf("%s checked in", label)
 	// In-app can include a bit more context; push stays lighter
-	inAppBody := fmt.Sprintf("Pain %d", log.PainLevel)
+	inAppBody := "Check-in"
+	if log.PainLevel > 0 {
+		inAppBody = fmt.Sprintf("Pain %d", log.PainLevel)
+	}
 	if notes := strings.TrimSpace(log.ShortNotes); notes != "" {
 		notes = Ellipsize(notes, 80)
 		inAppBody += " · " + notes

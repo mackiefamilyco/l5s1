@@ -1,6 +1,8 @@
 package models
 
 import (
+	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,8 +31,11 @@ type User struct {
 	// (product default, stenosis); "none" = explicitly no optional packs.
 	EnabledPacks string `gorm:"not null;default:'stenosis'" json:"enabled_packs"`
 	// LastVisitAt is the patient's last clinician visit (for Summary “since last visit”).
-	LastVisitAt   *time.Time      `json:"last_visit_at,omitempty"`
-	CreatedAt     time.Time       `json:"created_at"`
+	LastVisitAt *time.Time `json:"last_visit_at,omitempty"`
+	// LastVisitByPack stores optional per-condition last-visit calendar dates
+	// as a JSON object mapping pack key -> "YYYY-MM-DD" (NULL when unset).
+	LastVisitByPack *string         `gorm:"type:text" json:"-"`
+	CreatedAt       time.Time       `json:"created_at"`
 	Credentials   []Credential    `gorm:"foreignKey:UserID" json:"credentials,omitempty"`
 	PartnerAccess []PartnerAccess `gorm:"foreignKey:PatientID" json:"partner_access,omitempty"`
 }
@@ -44,6 +49,41 @@ func (u User) Display() string {
 		return u.Username
 	}
 	return u.Email
+}
+
+// ParseLastVisitByPack decodes users.last_visit_by_pack into a non-nil map of
+// pack key -> YYYY-MM-DD. NULL, empty, or malformed values decode to an empty map.
+func ParseLastVisitByPack(raw *string) map[string]string {
+	out := map[string]string{}
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return out
+	}
+	var decoded map[string]string
+	if err := json.Unmarshal([]byte(*raw), &decoded); err != nil {
+		return out
+	}
+	for k, v := range decoded {
+		k = strings.ToLower(strings.TrimSpace(k))
+		v = strings.TrimSpace(v)
+		if k != "" && v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// EncodeLastVisitByPack encodes a pack -> YYYY-MM-DD map as a nullable JSON
+// text column value (nil when empty).
+func EncodeLastVisitByPack(m map[string]string) (*string, error) {
+	if len(m) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	s := string(b)
+	return &s, nil
 }
 
 // BeforeCreate assigns a UUID if missing.
@@ -110,10 +150,11 @@ type HealthLog struct {
 	ID            uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
 	UserID        string    `gorm:"index;not null" json:"user_id"`   // patient subject
 	AuthorID      string    `gorm:"not null" json:"author_id"`       // patient or partner who entered
-	PainLevel     int       `gorm:"type:smallint" json:"pain_level"` // 1-10
+	PainLevel     int       `gorm:"type:smallint" json:"pain_level"` // 0-10 (0 = non-pain check-in)
 	ShortNotes    string    `gorm:"type:text" json:"short_notes"`
 	Tags          string    `gorm:"type:varchar(255)" json:"tags"`       // CSV/JSON: "uc-flare,bp-high"
 	IsObservation bool      `gorm:"default:false" json:"is_observation"` // partner doctor notes
+	ClientKey     *string   `gorm:"type:text" json:"client_key,omitempty"`
 	CreatedAt     time.Time `gorm:"index" json:"created_at"`
 }
 

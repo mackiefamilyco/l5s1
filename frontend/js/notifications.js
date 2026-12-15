@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { formatNotificationBody } from "./helpers.js";
 
 let panelOpen = false;
 let pollTimer = null;
@@ -96,7 +97,7 @@ function renderNotif(n) {
   return `<li class="notif-item ${unread ? "is-unread" : ""}" data-id="${esc(n.id)}" data-kind="${esc(n.kind)}" data-patient="${esc(n.patient_id || "")}">
     <div class="notif-item-main">
       <strong class="notif-title">${esc(n.title)}</strong>
-      <span class="notif-body">${esc(n.body || "")}</span>
+      <span class="notif-body">${esc(formatNotificationBody(n.body || ""))}</span>
       <time class="notif-when">${esc(when)}</time>
     </div>
     ${unread ? '<span class="notif-dot" aria-label="Unread"></span>' : ""}

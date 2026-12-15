@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,9 +24,11 @@ type PartnerHandler struct {
 }
 
 type observationRequest struct {
-	ShortNotes string `json:"short_notes" binding:"required"`
-	PainLevel  int    `json:"pain_level"` // optional observed pain proxy 0 = unset
-	Tags       string `json:"tags"`
+	ShortNotes string  `json:"short_notes" binding:"required"`
+	PainLevel  int     `json:"pain_level"` // optional observed pain proxy 0 = unset
+	Tags       string  `json:"tags"`
+	CreatedAt  *string `json:"created_at"`
+	ClientKey  *string `json:"client_key"`
 }
 
 // ListPatients returns patients this partner may observe.
@@ -244,29 +248,65 @@ func (h *PartnerHandler) CreateObservation(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "short_notes required"})
 		return
 	}
+	if req.PainLevel < 0 || req.PainLevel > 10 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level must be 0–10"})
+		return
+	}
+	notes := strings.TrimSpace(req.ShortNotes)
+	if notes == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "short_notes required"})
+		return
+	}
+	clientKey, err := parseClientKey(req.ClientKey)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	now := time.Now().UTC()
+	createdAt := now
+	if req.CreatedAt != nil && strings.TrimSpace(*req.CreatedAt) != "" {
+		parsed, err := parseLogCreatedAt(*req.CreatedAt, now)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		createdAt = parsed
+	}
+	if clientKey != nil {
+		var existing models.HealthLog
+		err := h.DB.Where("user_id = ? AND author_id = ? AND client_key = ? AND is_observation = ?", patientID, partnerID, *clientKey, true).First(&existing).Error
+		if err == nil {
+			c.JSON(http.StatusOK, existing)
+			return
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check idempotency key"})
+			return
+		}
+	}
 	pain := req.PainLevel
-	if pain < 0 {
-		pain = 0
-	}
-	if pain > 10 {
-		pain = 10
-	}
-	// Use 0 when partner only drops qualitative notes
-	if pain == 0 {
-		pain = 1 // schema allows 1-10 display; observations marked separately
-	}
 	// Always include meta "observation"; keep any condition tags the partner picked
 	tags := normalizeObservationTags(req.Tags)
 	log := models.HealthLog{
 		UserID:        patientID,
 		AuthorID:      partnerID,
 		PainLevel:     pain,
-		ShortNotes:    strings.TrimSpace(req.ShortNotes),
+		ShortNotes:    notes,
 		Tags:          tags,
 		IsObservation: true,
-		CreatedAt:     time.Now().UTC(),
+		ClientKey:     clientKey,
+		CreatedAt:     createdAt,
 	}
 	if err := h.DB.Create(&log).Error; err != nil {
+		if clientKey != nil && isUniqueConstraintErr(err) {
+			var existing models.HealthLog
+			if h.DB.Where("user_id = ? AND author_id = ? AND client_key = ? AND is_observation = ?", patientID, partnerID, *clientKey, true).First(&existing).Error == nil {
+				c.JSON(http.StatusOK, existing)
+				return
+			}
+			c.JSON(http.StatusConflict, gin.H{"error": "client_key already in use"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "save observation failed"})
 		return
 	}
@@ -274,6 +314,137 @@ func (h *PartnerHandler) CreateObservation(c *gin.Context) {
 		h.Notify.ObservationAdded(patientID, partnerID, log)
 	}
 	c.JSON(http.StatusCreated, log)
+}
+
+// UpdateObservation patches a partner's own observation while they still have
+// write access to that patient. Strictly author-only (patient, other partners,
+// and admins are denied).
+// PATCH /api/partner/patients/:id/observations/:obsId
+func (h *PartnerHandler) UpdateObservation(c *gin.Context) {
+	callerID := c.GetString(middleware.ContextUserID)
+	patientID := c.Param("id")
+	obsID, err := strconv.ParseUint(c.Param("obsId"), 10, 64)
+	if err != nil || obsID == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid observation id"})
+		return
+	}
+	access, ok := h.accessRow(callerID, patientID)
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "no access to this patient"})
+		return
+	}
+	if !access.CanWrite {
+		c.JSON(http.StatusForbidden, gin.H{"error": "write permission not granted"})
+		return
+	}
+	var obs models.HealthLog
+	if err := h.DB.First(&obs, "id = ?", obsID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "observation not found"})
+		return
+	}
+	if obs.UserID != patientID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "observation not found"})
+		return
+	}
+	if !obs.IsObservation {
+		c.JSON(http.StatusForbidden, gin.H{"error": "not an observation"})
+		return
+	}
+	if obs.AuthorID != callerID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "only the author can edit this observation"})
+		return
+	}
+	var req struct {
+		ShortNotes *string `json:"short_notes"`
+		PainLevel  *int    `json:"pain_level"`
+		Tags       *string `json:"tags"`
+		CreatedAt  *string `json:"created_at"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+		return
+	}
+	updates := map[string]interface{}{}
+	if req.ShortNotes != nil {
+		trimmed := strings.TrimSpace(*req.ShortNotes)
+		if trimmed == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "short_notes cannot be empty"})
+			return
+		}
+		updates["short_notes"] = trimmed
+	}
+	if req.PainLevel != nil {
+		if *req.PainLevel < 0 || *req.PainLevel > 10 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level must be 0–10"})
+			return
+		}
+		updates["pain_level"] = *req.PainLevel
+	}
+	if req.Tags != nil {
+		updates["tags"] = normalizeObservationTags(*req.Tags)
+	}
+	if req.CreatedAt != nil {
+		parsed, err := parseLogCreatedAt(*req.CreatedAt, time.Now().UTC())
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		updates["created_at"] = parsed
+	}
+	if len(updates) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "no updates"})
+		return
+	}
+	if err := h.DB.Model(&obs).Updates(updates).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "update observation failed"})
+		return
+	}
+	h.DB.First(&obs, obsID)
+	c.JSON(http.StatusOK, obs)
+}
+
+// DeleteObservation removes a partner's own observation while they still have
+// write access to that patient. Strictly author-only.
+// DELETE /api/partner/patients/:id/observations/:obsId
+func (h *PartnerHandler) DeleteObservation(c *gin.Context) {
+	callerID := c.GetString(middleware.ContextUserID)
+	patientID := c.Param("id")
+	obsID, err := strconv.ParseUint(c.Param("obsId"), 10, 64)
+	if err != nil || obsID == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid observation id"})
+		return
+	}
+	access, ok := h.accessRow(callerID, patientID)
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "no access to this patient"})
+		return
+	}
+	if !access.CanWrite {
+		c.JSON(http.StatusForbidden, gin.H{"error": "write permission not granted"})
+		return
+	}
+	var obs models.HealthLog
+	if err := h.DB.First(&obs, "id = ?", obsID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "observation not found"})
+		return
+	}
+	if obs.UserID != patientID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "observation not found"})
+		return
+	}
+	if !obs.IsObservation {
+		c.JSON(http.StatusForbidden, gin.H{"error": "not an observation"})
+		return
+	}
+	if obs.AuthorID != callerID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "only the author can delete this observation"})
+		return
+	}
+	if err := h.DB.Delete(&obs).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "delete observation failed"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "deleted", "id": obsID})
 }
 
 func normalizeObservationTags(raw string) string {

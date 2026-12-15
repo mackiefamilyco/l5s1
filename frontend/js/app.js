@@ -6,8 +6,15 @@ import {
   normalizeCode,
   registerPasskey,
 } from "./auth.js";
-import { initPatient, loadTags, refreshLogs, resetPatientForm } from "./patient.js";
-import { initPartner, refreshPartner } from "./partner.js";
+import {
+  initPatient,
+  loadTags,
+  refreshLogs,
+  resetPatientForm,
+  setPatientCurrentUser,
+  syncOfflineQueue,
+} from "./patient.js";
+import { initPartner, refreshPartner, setPartnerCurrentUser } from "./partner.js";
 import { parseModeFromUrl, parseModeParam, stripModeQuery } from "./helpers.js";
 import { initClinician, loadClinicianSummary } from "./clinician.js";
 import { initProfile, refreshProfile } from "./profile.js";
@@ -104,6 +111,8 @@ function hideAllAppViews() {
 
 function lockToAuth(msg = "", isError = false) {
   currentUser = null;
+  setPatientCurrentUser(null);
+  setPartnerCurrentUser(null);
   mode = "patient";
   resetPatientForm(); // never leave one user's draft entry for the next sign-in
   hideAllAppViews();
@@ -156,6 +165,13 @@ function showApp() {
   setAdminTabVisible(isAdmin);
 
   applyUserChip(currentUser);
+  setPatientCurrentUser(currentUser.id, {
+    onAuthRequired: (msg) => {
+      lockToAuth(msg, true);
+      setAuthTab("signin");
+    },
+  });
+  setPartnerCurrentUser(currentUser.id);
 
   if (mode === "admin" && !isAdmin) mode = "patient";
   setMode(pendingMode || (mode === "auth" ? "patient" : mode));
@@ -186,6 +202,7 @@ function showApp() {
     modulesReady = true;
   }
   startNotificationPolling();
+  void syncOfflineQueue();
 }
 
 function setMode(next) {
