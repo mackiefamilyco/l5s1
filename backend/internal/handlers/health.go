@@ -164,21 +164,26 @@ func (h *HealthHandler) ExportLogs(c *gin.Context) {
 		return
 	}
 
+	authorNames := loadAuthorNames(h.DB, logs)
+	tagLabelMap := loadTagLabelMap(h.DB)
+
 	stamp := time.Now().UTC().Format("20060102")
 	if format == "csv" {
 		c.Header("Content-Type", "text/csv; charset=utf-8")
 		c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="l5s1-logs-%s.csv"`, stamp))
 		w := csv.NewWriter(c.Writer)
-		_ = w.Write([]string{"id", "created_at", "pain_level", "short_notes", "tags", "is_observation", "author_id"})
+		_ = w.Write([]string{"id", "created_at", "pain_level", "short_notes", "tags", "is_observation", "author_id", "author_name", "tag_labels"})
 		for _, l := range logs {
 			_ = w.Write([]string{
 				strconv.FormatUint(l.ID, 10),
 				l.CreatedAt.UTC().Format(time.RFC3339),
 				strconv.Itoa(l.PainLevel),
-				l.ShortNotes,
-				l.Tags,
+				neutralizeCSVCell(l.ShortNotes),
+				neutralizeCSVCell(l.Tags),
 				strconv.FormatBool(l.IsObservation),
-				l.AuthorID,
+				neutralizeCSVCell(l.AuthorID),
+				neutralizeCSVCell(authorNames[l.AuthorID]),
+				neutralizeCSVCell(formatTagLabels(l.Tags, tagLabelMap)),
 			})
 		}
 		w.Flush()
@@ -191,14 +196,17 @@ func (h *HealthHandler) ExportLogs(c *gin.Context) {
 		PainLevel     int       `json:"pain_level"`
 		ShortNotes    string    `json:"short_notes"`
 		Tags          string    `json:"tags"`
+		TagLabels     string    `json:"tag_labels,omitempty"`
 		IsObservation bool      `json:"is_observation"`
 		AuthorID      string    `json:"author_id,omitempty"`
+		AuthorName    string    `json:"author_name,omitempty"`
 	}
 	out := make([]row, 0, len(logs))
 	for _, l := range logs {
 		out = append(out, row{
 			ID: l.ID, CreatedAt: l.CreatedAt, PainLevel: l.PainLevel,
-			ShortNotes: l.ShortNotes, Tags: l.Tags, IsObservation: l.IsObservation, AuthorID: l.AuthorID,
+			ShortNotes: l.ShortNotes, Tags: l.Tags, TagLabels: formatTagLabels(l.Tags, tagLabelMap),
+			IsObservation: l.IsObservation, AuthorID: l.AuthorID, AuthorName: authorNames[l.AuthorID],
 		})
 	}
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="l5s1-logs-%s.json"`, stamp))
