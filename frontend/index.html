@@ -340,7 +340,7 @@
         <p id="pack-status" class="status" role="status"></p>
 
         <div class="section-title"><h3>Export your data</h3></div>
-        <p class="muted">Download your health logs (check-ins and partner observations) for backup or your records.</p>
+        <p class="muted">Download your health logs (check-ins and partner observations) for backup or your records. CSV includes author names (<code>author_name</code>) and readable tag labels (<code>tag_labels</code>).</p>
         <div class="export-actions">
           <button type="button" class="secondary" id="btn-export-json">Download JSON</button>
           <button type="button" class="secondary" id="btn-export-csv">Download CSV</button>
@@ -388,6 +388,26 @@
           <p class="lede">Users, invite codes, and health tags.</p>
         </div>
 
+        <div class="admin-instance-card" id="admin-instance-card">
+          <h3>Instance</h3>
+          <div class="admin-switch-row">
+            <div class="admin-switch-copy">
+              <span id="allow-signups-label" class="admin-switch-label">Allow claiming pre-created accounts (<code>ALLOW_SIGNUPS</code>)</span>
+              <p id="allow-signups-warn" class="muted admin-switch-warn">Keep <strong>off</strong> during normal use. Only enable briefly while binding the first passkey for a pre-created account; brand-new accounts always require an invite code.</p>
+            </div>
+            <button type="button" id="btn-allow-signups" class="switch-btn" role="switch" aria-checked="false" aria-labelledby="allow-signups-label" aria-describedby="allow-signups-warn">
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              <span class="switch-state" id="allow-signups-state">Off</span>
+            </button>
+          </div>
+          <p id="admin-config-status" class="status" role="status" aria-live="polite"></p>
+          <div class="admin-backup">
+            <button type="button" id="btn-admin-backup" class="secondary">Download database backup</button>
+            <p class="muted">The file contains <strong>all users’ data</strong> (health logs, passkey public keys, settings). Store it securely and delete copies you no longer need.</p>
+            <p id="admin-backup-status" class="status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+
         <div class="admin-tabs" role="tablist" aria-label="Admin sections">
           <button type="button" class="admin-tab active" id="admin-tab-users" role="tab" aria-selected="true" aria-controls="admin-panel-users" tabindex="0" data-admin-tab="users">Users</button>
           <button type="button" class="admin-tab" id="admin-tab-invites" role="tab" aria-selected="false" aria-controls="admin-panel-invites" tabindex="-1" data-admin-tab="invites">Invites</button>
@@ -395,11 +415,6 @@
         </div>
 
         <div id="admin-panel-users" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-users">
-          <div class="admin-backup">
-            <button type="button" id="btn-admin-backup" class="secondary">Download database backup</button>
-            <p class="muted">The file contains <strong>all users’ data</strong> (health logs, passkey public keys, settings). Store it securely and delete copies you no longer need.</p>
-            <p id="admin-backup-status" class="status" role="status" aria-live="polite"></p>
-          </div>
           <p id="admin-users-status" class="status" role="status" aria-live="polite"></p>
           <div id="admin-users-list" class="admin-list"></div>
         </div>
@@ -434,6 +449,12 @@
             <label>
               Key <span class="hint">(slug, optional)</span>
               <input id="tag-key" type="text" placeholder="uc-flare" autocapitalize="none" />
+            </label>
+            <label>
+              Condition pack <span class="hint">(optional)</span>
+              <select id="tag-pack">
+                <option value="">None (More)</option>
+              </select>
             </label>
             <button type="button" id="btn-create-tag" class="primary wide">Add tag</button>
             <button type="button" id="btn-tags-recommended" class="secondary wide">Reset to recommended order</button>

@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import {
   autoOpenPatientId,
   buildShareSummaryText,
+  buildSystemTagPackMap,
   calendarDateInput,
   canWriteObservation,
   catalogSignature,
   classifyPasskeyError,
+  describeRoleChange,
   formatCalendarDate,
   formatPushStatusLine,
+  packLabelForTag,
   parseModeFromUrl,
   parseModeParam,
   runExclusive,
@@ -168,4 +171,31 @@ test("formatPushStatusLine renders per-device on/off and total count", () => {
     "This device: off, 0 devices total",
   );
   assert.match(formatPushStatusLine({ enabled: false }), /not available/i);
+});
+
+test("buildSystemTagPackMap and packLabelForTag resolve system and custom tag packs", () => {
+  const packs = [
+    { key: "general", label: "General", tag_keys: ["left", "right"] },
+    { key: "heart", label: "Heart", tag_keys: ["bp-high"] },
+  ];
+  const map = buildSystemTagPackMap(packs);
+  assert.equal(packLabelForTag({ key: "bp-high", is_system: true }, packs, map), "Heart");
+  assert.equal(packLabelForTag({ key: "mystery", is_system: true }, packs, map), "Unassigned (More)");
+  assert.equal(packLabelForTag({ key: "custom-a", is_system: false, pack_key: "heart" }, packs, map), "Heart");
+  assert.equal(packLabelForTag({ key: "custom-b", is_system: false, pack_key: null }, packs, map), "None (More)");
+  assert.equal(packLabelForTag({ key: "custom-c", is_system: false, pack_key: "" }, packs, map), "None (More)");
+});
+
+test("describeRoleChange marks admin grant/revoke as danger", () => {
+  const promote = describeRoleChange("Tom", "patient", "admin");
+  assert.equal(promote.variant, "danger");
+  assert.match(promote.title, /Make admin/i);
+
+  const demote = describeRoleChange("Tom", "admin", "patient");
+  assert.equal(demote.variant, "danger");
+  assert.match(demote.title, /Remove admin/i);
+
+  const lateral = describeRoleChange("Jessica", "patient", "partner");
+  assert.equal(lateral.variant, "primary");
+  assert.match(lateral.title, /partner/i);
 });

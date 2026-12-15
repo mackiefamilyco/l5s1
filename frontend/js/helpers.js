@@ -184,3 +184,67 @@ export function formatPushStatusLine(status) {
   const countText = total === 1 ? "1 device total" : `${total} devices total`;
   return `This device: ${state}, ${countText}`;
 }
+
+/**
+ * Build a lookup Map<tagKey, { key, label }> from GET /api/packs response.
+ * Used in Admin to show each system tag's built-in pack read-only.
+ */
+export function buildSystemTagPackMap(packs) {
+  const map = new Map();
+  if (!Array.isArray(packs)) return map;
+  for (const p of packs) {
+    if (!p?.key) continue;
+    const entry = { key: p.key, label: p.label || p.key };
+    for (const tk of p.tag_keys || []) {
+      if (tk && !map.has(tk)) {
+        map.set(tk, entry);
+      }
+    }
+  }
+  return map;
+}
+
+/**
+ * Human-readable pack label for a tag row in Admin.
+ * System tags resolve from the pack catalog; custom tags resolve from tag.pack_key.
+ */
+export function packLabelForTag(tag, packs = [], systemPackMap = buildSystemTagPackMap(packs)) {
+  if (!tag) return "None (More)";
+  if (tag.is_system) {
+    const hit = systemPackMap.get(tag.key);
+    return hit ? hit.label : "Unassigned (More)";
+  }
+  const key = String(tag.pack_key || "").trim();
+  if (!key) return "None (More)";
+  const pack = (packs || []).find((p) => p.key === key);
+  return pack ? pack.label || pack.key : key;
+}
+
+/**
+ * Build confirmation dialog copy for an admin user role change.
+ */
+export function describeRoleChange(who, fromRole, toRole) {
+  const target = who || "this user";
+  if (toRole === "admin") {
+    return {
+      title: "Make admin?",
+      message: `${target} will get full admin access: manage users, invites, tags, instance settings, and backups.`,
+      confirmLabel: "Make admin",
+      variant: "danger",
+    };
+  }
+  if (fromRole === "admin") {
+    return {
+      title: "Remove admin access?",
+      message: `${target} will change from admin to ${toRole} and lose admin access.`,
+      confirmLabel: `Set ${toRole}`,
+      variant: "danger",
+    };
+  }
+  return {
+    title: `Set as ${toRole}?`,
+    message: `${target} will be set to the ${toRole} role.`,
+    confirmLabel: `Set ${toRole}`,
+    variant: "primary",
+  };
+}
