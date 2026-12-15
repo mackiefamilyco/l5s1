@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
@@ -22,6 +24,22 @@ type Push struct {
 	VAPIDPrivate string
 	VAPIDSubject string // mailto: or https:// contact (default: the public site URL)
 	Enabled      bool
+
+	// sendFn delivers one payload to one subscription (replaced in tests).
+	sendFn func(sub models.PushSubscription, body []byte)
+	// sem bounds concurrent background sends; wg lets tests/shutdown wait.
+	sem chan struct{}
+	wg  sync.WaitGroup
+}
+
+const (
+	pushHTTPTimeout   = 10 * time.Second
+	pushMaxConcurrent = 8
+)
+
+func (p *Push) init() {
+	p.sendFn = p.sendOne
+	p.sem = make(chan struct{}, pushMaxConcurrent)
 }
 
 // NewPush loads VAPID from env or AppConfig; generates and persists keys if missing.
@@ -30,6 +48,7 @@ func NewPush(db *gorm.DB) *Push {
 		DB:           db,
 		VAPIDSubject: envOr("VAPID_SUBJECT", "https://l5s1.com"),
 	}
+	p.init()
 	pub := strings.TrimSpace(os.Getenv("VAPID_PUBLIC_KEY"))
 	priv := strings.TrimSpace(os.Getenv("VAPID_PRIVATE_KEY"))
 	if pub == "" || priv == "" {
@@ -105,10 +124,42 @@ func (p *Push) SendToUser(userID string, payload PushPayload) {
 	if err != nil {
 		return
 	}
+	send := p.sendFn
+	if send == nil {
+		send = p.sendOne
+	}
 	for _, sub := range subs {
-		p.sendOne(sub, body)
+		send(sub, body)
 	}
 }
+
+// SendToUserAsync dispatches SendToUser on a background goroutine (bounded
+// concurrency, panic-safe) so request handlers never wait on push services.
+func (p *Push) SendToUserAsync(userID string, payload PushPayload) {
+	if p == nil || !p.Enabled || p.DB == nil || userID == "" {
+		return
+	}
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("push: recovered panic in background send: %v", r)
+			}
+		}()
+		if p.sem != nil {
+			p.sem <- struct{}{}
+			defer func() { <-p.sem }()
+		}
+		p.SendToUser(userID, payload)
+	}()
+}
+
+// SetSender replaces the per-subscription delivery function (tests).
+func (p *Push) SetSender(fn func(sub models.PushSubscription, body []byte)) { p.sendFn = fn }
+
+// Wait blocks until in-flight background sends finish (tests, shutdown).
+func (p *Push) Wait() { p.wg.Wait() }
 
 func (p *Push) sendOne(sub models.PushSubscription, body []byte) {
 	s := &webpush.Subscription{
@@ -124,6 +175,7 @@ func (p *Push) sendOne(sub models.PushSubscription, body []byte) {
 		VAPIDPrivateKey: p.VAPIDPrivate,
 		TTL:             60 * 60 * 24, // 24h
 		Urgency:         webpush.UrgencyNormal,
+		HTTPClient:      &http.Client{Timeout: pushHTTPTimeout},
 	})
 	if err != nil {
 		log.Printf("push: send error user=%s: %v", sub.UserID, err)

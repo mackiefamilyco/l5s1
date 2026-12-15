@@ -1,6 +1,7 @@
 package router
 
 import (
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,11 +30,28 @@ type Deps struct {
 	FrontendDir  string
 	// AllowedOrigins is the CORS allowlist — normally the WebAuthn RP origins.
 	AllowedOrigins []string
+	// TrustedProxies lists CIDRs/IPs allowed to set X-Forwarded-For
+	// (empty = DefaultTrustedProxies).
+	TrustedProxies []string
+}
+
+// DefaultTrustedProxies covers loopback and the private ranges Docker networks
+// use behind Traefik, so spoofed X-Forwarded-For from the internet is ignored.
+var DefaultTrustedProxies = []string{
+	"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
 }
 
 // New builds the Gin engine with all L5S1 routes.
 func New(d Deps) *gin.Engine {
 	r := gin.New()
+	proxies := d.TrustedProxies
+	if len(proxies) == 0 {
+		proxies = DefaultTrustedProxies
+	}
+	if err := r.SetTrustedProxies(proxies); err != nil {
+		log.Printf("router: invalid TRUSTED_PROXIES (%v) - falling back to defaults", err)
+		_ = r.SetTrustedProxies(DefaultTrustedProxies)
+	}
 	r.Use(gin.Logger(), gin.Recovery())
 	r.Use(securityHeaders())
 	r.Use(corsMiddleware(d.AllowedOrigins))
@@ -123,6 +141,8 @@ func New(d Deps) *gin.Engine {
 		{
 			partner.GET("/patients", partnerH.ListPatients)
 			partner.POST("/grant", partnerH.GrantAccess)
+			partner.GET("/granted", partnerH.ListGranted)
+			partner.DELETE("/grant/:partnerId", partnerH.RevokeGrant)
 			partner.GET("/patients/:id/logs", partnerH.PatientLogs)
 			partner.GET("/patients/:id/tags", partnerH.PatientTags)
 			partner.POST("/patients/:id/observations", partnerH.CreateObservation)
@@ -131,6 +151,7 @@ func New(d Deps) *gin.Engine {
 		// Admin workspace
 		admin := api.Group("/admin", mw.RequireAuth(), mw.RequireAdmin())
 		{
+			admin.GET("/backup", adminH.DownloadBackup)
 			admin.GET("/config", adminH.GetConfig)
 			admin.PUT("/config", adminH.PutConfig)
 			admin.GET("/users", adminH.ListUsers)

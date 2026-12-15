@@ -8,34 +8,63 @@ import (
 	"strings"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"github.com/l5s1/health-registry/internal/auth"
 	"github.com/l5s1/health-registry/internal/models"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
-// Connect opens SQLite (pure Go driver) and runs AutoMigrate.
+// Connect opens SQLite (pure Go driver), applies the connection pragmas,
+// backs up and migrates the schema/data, then decides whether foreign keys can
+// be enforced (see openWithPragmas / checkForeignKeys in sqlite.go).
 // Creates parent directories for file-backed DSNs so Docker volume mounts work.
 func Connect(dsn string) (*gorm.DB, error) {
 	if err := ensureDSNPath(dsn); err != nil {
 		return nil, err
 	}
+	dsn = normalizeDSN(dsn)
 
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Warn),
-	})
+	// Migrate with foreign keys OFF: GORM's SQLite migrator rebuilds tables
+	// (create-new/copy/drop/rename) when constraints change, which with FK
+	// enforcement ON could cascade deletes or fail midway.
+	db, err := openWithPragmas(dsn, false)
 	if err != nil {
-		return nil, fmt.Errorf("open database: %w", err)
+		return nil, err
 	}
 
+	if path := dsnFilePath(dsn); path != "" {
+		if err := backupBeforeMigrations(db, path); err != nil {
+			closeDB(db)
+			return nil, err
+		}
+	}
 	if err := Migrate(db); err != nil {
+		closeDB(db)
 		return nil, err
 	}
-	if err := purgeIncompleteCredentials(db); err != nil {
+
+	viol, err := ForeignKeyViolations(db)
+	if err != nil {
+		closeDB(db)
 		return nil, err
 	}
-	return db, nil
+	if len(viol) > 0 {
+		for _, v := range viol {
+			log.Printf("database: WARNING foreign key violation: table=%s parent=%s rows=%d (nothing deleted; foreign_keys stays OFF)", v.Table, v.Parent, v.Count)
+		}
+		log.Printf("database: foreign_keys=OFF (%d orphan group(s) found; run `make db-check` and repair manually)", len(viol))
+		return db, nil
+	}
+
+	// Reopen so every pooled connection gets foreign_keys=ON. The new handle is
+	// opened before the old one is closed so shared-cache in-memory DBs survive.
+	fkDB, err := openWithPragmas(dsn, true)
+	if err != nil {
+		closeDB(db)
+		return nil, err
+	}
+	closeDB(db)
+	log.Printf("database: foreign_keys=ON (no orphan rows), journal_mode=WAL where supported")
+	return fkDB, nil
 }
 
 // ensureDSNPath creates directories for file: paths used with Docker volumes.
@@ -71,6 +100,7 @@ func Migrate(db *gorm.DB) error {
 		&models.Notification{},
 		&models.PushSubscription{},
 		&auth.SessionRow{},
+		&MigrationState{},
 	)
 	if err != nil {
 		return fmt.Errorf("auto-migrate: %w", err)
@@ -79,6 +109,9 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	if err := backfillEnabledPacks(db); err != nil {
+		return err
+	}
+	if err := runOneTimeMigrations(db); err != nil {
 		return err
 	}
 	if err := seedDefaultTags(db); err != nil {
@@ -278,21 +311,6 @@ func backfillUserIdentity(db *gorm.DB) error {
 	// Second pass: ensure username set after email→username moves
 	_ = db.Exec(`UPDATE users SET username = lower(email) WHERE (username IS NULL OR username = '') AND email IS NOT NULL AND email != ''`).Error
 	_ = db.Exec(`UPDATE users SET display_name = username WHERE (display_name IS NULL OR display_name = '') AND username IS NOT NULL AND username != ''`).Error
-	return nil
-}
-
-// purgeIncompleteCredentials removes passkeys that predate full flag storage.
-// Failures are surfaced (not fatal) so a broken query never silently skips
-// the one-shot cleanup or masks a deeper schema problem.
-func purgeIncompleteCredentials(db *gorm.DB) error {
-	res := db.Where("sign_count = ? AND (backup_eligible = ? OR backup_eligible IS NULL)", 0, false).
-		Delete(&models.Credential{})
-	if res.Error != nil {
-		return fmt.Errorf("purge incomplete credentials: %w", res.Error)
-	}
-	if res.RowsAffected > 0 {
-		log.Printf("database: removed %d incomplete passkey(s); re-register via Create account", res.RowsAffected)
-	}
 	return nil
 }
 

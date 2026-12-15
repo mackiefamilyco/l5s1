@@ -157,7 +157,7 @@
         <div class="section-title">
           <h3>Recent entries</h3>
         </div>
-        <p class="muted swipe-hint">Swipe right to edit · swipe left to delete</p>
+        <p class="muted swipe-hint">Use Edit / Delete on each entry (or swipe right to edit, left to delete)</p>
         <ul id="log-list" class="entry-list"></ul>
       </section>
 
@@ -200,6 +200,8 @@
         <div id="partner-detail" hidden>
           <div class="section-title"><h3>Timeline</h3></div>
           <ul id="partner-logs" class="entry-list"></ul>
+          <p id="obs-readonly-note" class="muted readonly-note" hidden>You have read-only access to this timeline, so you can’t add observations.</p>
+          <div id="obs-composer">
           <h3>Note for the doctor</h3>
           <p class="muted">Optional tags use this patient’s condition packs so Summary focus (Heart, UC, …) can include your note.</p>
           <textarea id="obs-notes" rows="3" placeholder="e.g. Significant limping on the left after ~100 steps today"></textarea>
@@ -207,20 +209,23 @@
           <div id="obs-tag-picker" class="tags" role="group" aria-label="Observation tags"></div>
           <button type="button" id="btn-save-obs" class="primary wide">Save observation</button>
           <p id="obs-status" class="status" role="status"></p>
+          </div>
         </div>
-        <hr />
-        <h3>Share access with a partner</h3>
-        <p class="muted">As the patient, invite someone by their username (they need an account first).</p>
-        <label>
-          Partner username
-          <input id="grant-username" type="text" placeholder="partner" autocapitalize="none" autocorrect="off" spellcheck="false" />
-        </label>
-        <label class="checkbox">
-          <input id="grant-write" type="checkbox" checked />
-          Allow them to write observations
-        </label>
-        <button type="button" id="btn-grant" class="secondary">Grant access</button>
-        <p id="grant-status" class="status" role="status"></p>
+        <details id="share-details" class="share-disclosure" open>
+          <summary>Share my log</summary>
+          <p class="muted">Invite someone by their username (they need an account first). Your roles do not change.</p>
+          <div id="granted-list" aria-live="polite"></div>
+          <label>
+            Partner username
+            <input id="grant-username" type="text" placeholder="partner" autocapitalize="none" autocorrect="off" spellcheck="false" />
+          </label>
+          <label class="checkbox">
+            <input id="grant-write" type="checkbox" checked />
+            Allow them to write observations
+          </label>
+          <button type="button" id="btn-grant" class="secondary">Grant access</button>
+          <p id="grant-status" class="status" role="status"></p>
+        </details>
       </section>
 
       <!-- Clinician presentation -->
@@ -374,6 +379,11 @@
         </div>
 
         <div id="admin-panel-users" class="admin-panel">
+          <div class="admin-backup">
+            <button type="button" id="btn-admin-backup" class="secondary">Download database backup</button>
+            <p class="muted">The file contains <strong>all users’ data</strong> (health logs, passkey public keys, settings). Store it securely and delete copies you no longer need.</p>
+            <p id="admin-backup-status" class="status" role="status"></p>
+          </div>
           <p id="admin-users-status" class="status"></p>
           <div id="admin-users-list" class="admin-list"></div>
         </div>

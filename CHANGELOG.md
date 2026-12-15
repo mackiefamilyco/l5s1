@@ -14,7 +14,18 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 - Repo moved from `notfixingit3/l5s1` to the **mackiefamilyco** org (`github.com/mackiefamilyco/l5s1`; GitHub redirects the old URL). Repo and image references in `AGENTS.md`, the READMEs, `deploy/lazyapp/`, the `Dockerfile` `image.source` label and both compose files now use `mackiefamilyco/l5s1`.
 - **New image path:** beta tags from `v0.0.1-beta.36` onward publish to `ghcr.io/mackiefamilyco/l5s1` (`container.yml` uses `IMAGE_NAME=${{ github.repository }}`). Rollback note: the previous package `ghcr.io/notfixingit3/l5s1` stays available only so a deployment can roll back to `v0.0.1-beta.35`; image commands in older entries below use `<previous-owner>` for that path.
 - `VAPID_SUBJECT` now defaults to `https://l5s1.com` instead of a `mailto:` address (compose template and code). Existing deployments that set `VAPID_SUBJECT` are unaffected; push subscriptions keep working.
-- Service worker cache bumped to `l5s1-v28-beta36-cleanup` (served JS changed, version stamp updated).
+- Service worker cache bumped to `l5s1-v28-beta36-cleanup` (served JS changed, version stamp updated), then to `l5s1-v29-beta36-tag-groups`, and finally to `l5s1-v30-beta36` for the frontend changes below (`/js/tag-groups.js` and `/js/helpers.js` are in the precache list).
+- Entry form (and edit sheet) tags: every group except **General** is now a collapsible header (`aria-expanded`/`aria-controls`, chevron, 44px touch target) that starts collapsed and shows a live selected count (e.g. `Heart · 2`). Groups with prefilled tags start expanded when editing. Tag values, payload and API are unchanged. Frontend unit tests: `cd frontend && npm test` (`node --test`, no new dependencies).
+
+- **Home tab keeps your picks:** switching tabs no longer clears selected tags; the selection, group open/closed state and counts persist, chips are re-drawn only if the tag catalog changed, and Recent entries refresh when you return. The selection clears only after a successful save or sign-out.
+- **No double-submit:** Save entry (and the edit sheet's save, and the partner observation save) is disabled while the request is in flight and shows "Saving…"; re-entrant taps are ignored.
+- **Last visit no longer a day early** in US time zones: the stored calendar date (`YYYY-MM-DD` at 00:00:00Z) is displayed and round-tripped with UTC fields; stored data is unchanged and a typed date is stored as that same day (`parseLastVisit`, tested).
+- **Empty optional packs stay empty:** saving no optional packs stores `none` instead of an empty string, so Stenosis is not silently re-enabled. Unset (`""`/NULL) still defaults to stenosis; existing values such as `stenosis` / `diabetes,stenosis` are untouched. No schema change; backfill and startup are idempotent and tested.
+- **Push taps open the right tab:** `?mode=partner|patient|clinician` is honored on startup and via the service worker `notificationclick` (postMessage to an open app); unknown values ignored and the query is stripped with `history.replaceState`.
+- **Partner tab:** opens straight to the timeline when exactly one person is linked and refreshes on every visit (including after a push tap); the observation form is hidden with a short note for read-only links; "Share my log" is a compact disclosure listing who can see your log (`GET /api/partner/granted`) with a confirmed Revoke (`DELETE /api/partner/grant/:partnerId`).
+- **Recent entries:** visible Edit / Delete buttons (44px touch targets, `aria-label` with the entry time, keyboard operable); delete always asks for confirmation via the app dialog, including when triggered by swipe. Swipe stays as an optional shortcut.
+- **Admin:** "Download database backup" button (`GET /api/admin/backup`, blob download, error text on failure, warning that the file holds all data).
+- Frontend tests: new `frontend/tests/helpers.test.js` (mode parsing, calendar dates under `America/Phoenix`/`America/Los_Angeles`/`Pacific/Auckland`, catalog signature, re-entrancy guard, partner helpers); Go tests for pack sentinel handling, `PUT/GET /api/packs`, and pack backfill on a legacy DB run twice.
 
 ### Security
 - **Go 1.27.5** (go.mod, Dockerfile builder, CI) and refreshed Go modules: x/net 0.65.0 (fixes GO-2026-7038/7049/7051/7052 that failed CI's govulncheck), x/crypto 0.61.0, modernc.org/sqlite 1.64.0, quic-go 0.66.0, sonic 1.16.0, jwt v5 5.4.0, mongo-driver 2.11.0, and others (`go get -u ./... && go mod tidy`).
@@ -31,7 +42,25 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 - `AGENTS.md`: SQLite-only, Dependabot note. `docs/05-security-scan.md`: refreshed versions, staticcheck row.
 - Landing README (`README.main.md`, mirrored on `main`) now shows `v0.0.1-beta.36` and the `mackiefamilyco` image path.
 - Removed unused `appAlert` dialog helper and the unreferenced `pair` test type; `.env.example` uses `SEED_ADMIN_USERNAME`.
-- No schema, storage, or auth changes; existing SQLite data, users and passkeys are untouched.
+
+### Fixed (data safety, backend)
+- **Passkeys are no longer deleted at startup.** The old boot sweep removed credentials with `sign_count=0` and `backup_eligible` false/NULL, which also matches legitimate device-bound passkeys and hardware keys. The sweep is removed outright (it was a one-time cleanup of a long-gone bug); nothing deletes credentials at boot. Tests prove such credentials survive repeated `Connect()`.
+- **Partner sharing keeps roles.** `POST /api/partner/grant` no longer flips the grantee to `partner`, and any signed-in user may grant access to their own logs, so two users can each be patient and observer of the other. Self-grants are refused. New `GET /api/partner/granted` and `DELETE /api/partner/grant/:partnerId` list/revoke grants. One-time migration `beta36-restore-patient-roles` (recorded in the new `migration_state` table) restores `patient` for `partner`-role users who own self-authored logs or who are the patient side of a grant; admins and users without such evidence are untouched, and all access checks are role-agnostic anyway.
+
+### Security (backend)
+- `PUT /api/admin/config` now redacts secrets like `GET` does, and echoing `[redacted]` back never overwrites the stored secret.
+- Revoking a passkey (own device or admin) ends the user's sessions created with that credential (plus sessions with no recorded credential); the caller's own session survives unless it used the revoked passkey.
+- New `TRUSTED_PROXIES` (default loopback + private ranges) sets Gin's trusted proxies, so spoofed `X-Forwarded-For` from the internet can't dodge rate limits.
+- Web Push is sent asynchronously (bounded, panic-safe) with a 10 s HTTP timeout; saving a log/observation never waits on push. Notification/push previews are truncated by runes, never splitting UTF-8.
+- New admin-only `GET /api/admin/backup` streams a `VACUUM INTO` snapshot (`l5s1-backup-<UTC date>.db`, `no-store`, same-origin only, throttled, temp copy 0600 and removed).
+
+### SQLite
+- Pragmas on every pooled connection: `journal_mode=WAL`, `busy_timeout=5000`, `synchronous=NORMAL`. `cache=shared` is stripped from file DSNs (the default DSN no longer includes it). Docs describe the `-wal`/`-shm` sidecars.
+- `foreign_keys=ON` only when `PRAGMA foreign_key_check` is clean after migrating with enforcement off; orphan rows log a WARNING (table/parent/count) and keep it off, deleting nothing. New read-only `make db-check DB=<path>` (`cmd/dbcheck`).
+- `make data-backup` now uses `VACUUM INTO` (`cmd/dbbackup`, no sqlite3 required). Existing databases get `l5s1.db.pre-beta36-<timestamp>.bak` before the first run of this release's one-time migration.
+
+### Upgrade notes for beta.36 deploy
+See `deploy/lazyapp/README.md` ("Upgrade notes for beta.36 deploy"): back up `./data` (whole directory), pull and start, check the foreign-key log line, optionally set `TRUSTED_PROXIES`; rollback = restore the `.pre-beta36-*.bak` and run beta.35.
 
 ### Images
 ```bash

@@ -1,16 +1,64 @@
 import { api } from "./api.js";
 import { appConfirm, appPrompt, appSelect } from "./dialog.js";
+import { runExclusive } from "./helpers.js";
 
 export function initAdmin() {
   document.querySelectorAll(".admin-tab").forEach((t) => {
     t.addEventListener("click", () => setAdminTab(t.dataset.adminTab));
   });
+  document.getElementById("btn-admin-backup")?.addEventListener("click", downloadBackup);
   document.getElementById("btn-create-invite")?.addEventListener("click", createInvite);
   document.getElementById("btn-create-tag")?.addEventListener("click", createTag);
   document.getElementById("btn-tags-recommended")?.addEventListener("click", applyRecommendedTagOrder);
   document.getElementById("admin-users-list")?.addEventListener("click", onUsersClick);
   document.getElementById("admin-invites-list")?.addEventListener("click", onInvitesClick);
   document.getElementById("admin-tags-list")?.addEventListener("click", onTagsClick);
+}
+
+const backupState = { busy: false };
+
+async function downloadBackup() {
+  const btn = document.getElementById("btn-admin-backup");
+  const st = document.getElementById("admin-backup-status");
+  await runExclusive(backupState, async () => {
+    if (btn) btn.disabled = true;
+    if (st) {
+      st.textContent = "Preparing backup…";
+      st.classList.remove("error");
+    }
+    try {
+      const res = await fetch("/api/admin/backup", { credentials: "include" });
+      if (!res.ok) {
+        let msg = res.statusText || "Backup failed";
+        try {
+          const j = await res.json();
+          if (j && j.error) msg = j.error;
+        } catch {
+          /* non-JSON error body */
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const m = /filename="?([^";]+)"?/i.exec(res.headers.get("Content-Disposition") || "");
+      const name = m ? m[1] : `l5s1-backup-${new Date().toISOString().slice(0, 10)}.db`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      if (st) st.textContent = `Saved ${name} (${Math.round(blob.size / 1024)} KB). Keep it somewhere secure.`;
+    } catch (err) {
+      if (st) {
+        st.textContent = `Backup failed: ${err.message || err}`;
+        st.classList.add("error");
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
 }
 
 export async function refreshAdmin() {

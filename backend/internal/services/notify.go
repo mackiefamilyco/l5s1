@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/l5s1/health-registry/internal/models"
 	"gorm.io/gorm"
@@ -29,7 +30,8 @@ func (n *Notify) push(userID, title, body, kind, url string) {
 		return
 	}
 	// Privacy: push copy stays short; details live in-app
-	n.Push.SendToUser(userID, PushPayload{
+	// Async: saving a log/observation must never wait on push services.
+	n.Push.SendToUserAsync(userID, PushPayload{
 		Title: title,
 		Body:  body,
 		URL:   url,
@@ -52,9 +54,7 @@ func (n *Notify) PatientLoggedIn(patientID string, log models.HealthLog) {
 	// In-app can include a bit more context; push stays lighter
 	inAppBody := fmt.Sprintf("Pain %d", log.PainLevel)
 	if notes := strings.TrimSpace(log.ShortNotes); notes != "" {
-		if len(notes) > 80 {
-			notes = notes[:77] + "…"
-		}
+		notes = Ellipsize(notes, 80)
 		inAppBody += " · " + notes
 	}
 	pushBody := "Open L5S1 to see their check-in"
@@ -88,8 +88,8 @@ func (n *Notify) ObservationAdded(patientID, partnerID string, log models.Health
 	body := strings.TrimSpace(log.ShortNotes)
 	if body == "" {
 		body = "New partner observation on your timeline"
-	} else if len(body) > 120 {
-		body = body[:117] + "…"
+	} else {
+		body = Ellipsize(body, 120)
 	}
 	row := models.Notification{
 		UserID:    patientID,
@@ -124,4 +124,26 @@ func (n *Notify) PartnerGranted(patientID, partnerID string) {
 	}
 	_ = n.DB.Create(&row).Error
 	n.push(partnerID, title, body, models.NotifyPartnerGranted, "/?mode=partner")
+}
+
+// TruncateRunes cuts s to at most max runes (never splits a UTF-8 sequence).
+func TruncateRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return string([]rune(s)[:max])
+}
+
+// Ellipsize shortens s to at most max runes, ending in "…" when cut.
+func Ellipsize(s string, max int) string {
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	if max <= 1 {
+		return TruncateRunes(s, max)
+	}
+	return TruncateRunes(s, max-1) + "…"
 }

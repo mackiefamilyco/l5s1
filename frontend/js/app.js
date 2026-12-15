@@ -6,8 +6,9 @@ import {
   normalizeCode,
   registerPasskey,
 } from "./auth.js";
-import { initPatient, loadTags } from "./patient.js";
-import { initPartner } from "./partner.js";
+import { initPatient, loadTags, refreshLogs, resetPatientForm } from "./patient.js";
+import { initPartner, refreshPartner } from "./partner.js";
+import { parseModeFromUrl, parseModeParam, stripModeQuery } from "./helpers.js";
 import { initClinician, loadClinicianSummary } from "./clinician.js";
 import { initProfile, refreshProfile } from "./profile.js";
 import { initAdmin, refreshAdmin } from "./admin.js";
@@ -38,6 +39,29 @@ const MODE_META = {
 let currentUser = null;
 let mode = "patient";
 let modulesReady = false;
+// Deep link target from ?mode= (push notification tap); consumed after boot.
+let pendingMode = parseModeParam(window.location.search);
+if (pendingMode) stripModeFromAddressBar();
+
+function stripModeFromAddressBar() {
+  try {
+    const { search, pathname, hash } = window.location;
+    history.replaceState(history.state, "", stripModeQuery(search, pathname, hash));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Open a requested tab once signed in; ignored when signed out (applied after sign-in). */
+function applyRequestedMode(next) {
+  if (!next) return;
+  if (!isAuthed()) {
+    pendingMode = next;
+    return;
+  }
+  pendingMode = null;
+  setMode(next);
+}
 
 const appEl = document.getElementById("app");
 const tabbar = document.getElementById("tabbar");
@@ -81,6 +105,7 @@ function hideAllAppViews() {
 function lockToAuth(msg = "", isError = false) {
   currentUser = null;
   mode = "patient";
+  resetPatientForm(); // never leave one user's draft entry for the next sign-in
   hideAllAppViews();
   if (views.auth) views.auth.hidden = false;
   appEl?.classList.remove("is-authed");
@@ -133,7 +158,8 @@ function showApp() {
   applyUserChip(currentUser);
 
   if (mode === "admin" && !isAdmin) mode = "patient";
-  setMode(mode === "auth" ? "patient" : mode);
+  setMode(pendingMode || (mode === "auth" ? "patient" : mode));
+  pendingMode = null;
 
   if (!modulesReady) {
     initPatient();
@@ -158,8 +184,6 @@ function showApp() {
     initAdmin();
     initNotifications();
     modulesReady = true;
-  } else if (mode === "patient") {
-    loadTags();
   }
   startNotificationPolling();
 }
@@ -222,7 +246,11 @@ function setMode(next) {
     refreshAdmin();
   }
   if (mode === "patient") {
-    loadTags();
+    // Keeps the in-progress selection; only redraws chips if the catalog changed.
+    loadTags().then(() => refreshLogs());
+  }
+  if (mode === "partner") {
+    refreshPartner();
   }
   if (mode === "clinician") {
     loadClinicianSummary();
@@ -470,6 +498,13 @@ function paintVersion() {
 }
 
 paintVersion();
+
+// Service worker -> page: a notification was tapped while the app was open.
+navigator.serviceWorker?.addEventListener("message", (e) => {
+  const d = e.data;
+  if (!d || d.type !== "l5s1-open") return;
+  applyRequestedMode(parseModeFromUrl(String(d.url || "")));
+});
 
 // Session restore
 (async () => {

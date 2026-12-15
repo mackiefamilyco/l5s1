@@ -67,9 +67,7 @@ func (h *PushHandler) Subscribe(c *gin.Context) {
 		return
 	}
 	ua := c.GetHeader("User-Agent")
-	if len(ua) > 400 {
-		ua = ua[:400]
-	}
+	ua = services.TruncateRunes(ua, 400)
 	if err := h.Push.UpsertSubscription(uid, endpoint, req.Keys.P256dh, req.Keys.Auth, ua); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "save subscription failed"})
 		return

@@ -12,7 +12,7 @@
 x-app-environment: &app-environment
   PORT: "8080"
   DATA_DIR: /data
-  DATABASE_DSN: "file:/data/l5s1.db?cache=shared&mode=rwc"
+  DATABASE_DSN: "file:/data/l5s1.db?mode=rwc"
   FRONTEND_DIR: /app/frontend
   WEBAUTHN_RP_ID: localhost
   WEBAUTHN_ORIGINS: http://localhost:8080

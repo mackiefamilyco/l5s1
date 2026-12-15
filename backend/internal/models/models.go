@@ -25,7 +25,8 @@ type User struct {
 	IsActive    bool   `gorm:"default:true" json:"is_active"`
 	ForceReReg  bool   `gorm:"default:false" json:"force_re_register"`
 	// EnabledPacks is CSV of optional tag pack keys (e.g. "stenosis,diabetes").
-	// General pack is always on and not stored here. Empty = general only.
+	// General pack is always on and not stored here. Empty/NULL = never set
+	// (product default, stenosis); "none" = explicitly no optional packs.
 	EnabledPacks string `gorm:"not null;default:'stenosis'" json:"enabled_packs"`
 	// LastVisitAt is the patient's last clinician visit (for Summary “since last visit”).
 	LastVisitAt   *time.Time      `json:"last_visit_at,omitempty"`

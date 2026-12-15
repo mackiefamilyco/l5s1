@@ -13,13 +13,15 @@ services:
     environment:
       PORT: "8080"
       DATA_DIR: /data
-      DATABASE_DSN: "file:/data/l5s1.db?cache=shared&mode=rwc"
+      DATABASE_DSN: "file:/data/l5s1.db?mode=rwc"
       FRONTEND_DIR: /app/frontend
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:?set WEBAUTHN_RP_ID in .env}
       WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:?set WEBAUTHN_ORIGINS in .env}
       WEBAUTHN_RP_DISPLAY_NAME: ${WEBAUTHN_RP_DISPLAY_NAME:-L5S1 Health Registry}
       SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
       SECURE_COOKIE: ${SECURE_COOKIE:-true}
+      # Empty = built-in default (loopback + private ranges, i.e. the Docker network behind Traefik)
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       GIN_MODE: release
       # ALLOW_SIGNUPS gates claiming zero-credential account shells; default
       # off for hosted — bind the admin passkey by enabling it temporarily.

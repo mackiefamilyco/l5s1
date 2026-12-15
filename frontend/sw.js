@@ -1,5 +1,5 @@
 /* L5S1 service worker — offline shell cache + web push */
-const CACHE = "l5s1-v28-beta36-cleanup";
+const CACHE = "l5s1-v30-beta36";
 const PRECACHE = [
   "/",
   "/css/app.css",
@@ -12,6 +12,8 @@ const PRECACHE = [
   "/js/profile.js",
   "/js/admin.js",
   "/js/tags.js",
+  "/js/tag-groups.js",
+  "/js/helpers.js",
   "/js/dialog.js",
   "/js/notifications.js",
   "/js/push.js",
@@ -95,7 +97,8 @@ self.addEventListener("notificationclick", (event) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if (client.url.startsWith(self.location.origin) && "focus" in client) {
-          client.navigate(target);
+          // Tell the running app which tab to open (?mode=...); no reload needed.
+          client.postMessage({ type: "l5s1-open", url: target });
           return client.focus();
         }
       }

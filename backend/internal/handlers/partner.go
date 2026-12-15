@@ -55,15 +55,13 @@ func (h *PartnerHandler) ListPatients(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"patients": out})
 }
 
-// GrantAccess lets a patient authorize a partner by username.
+// GrantAccess lets any signed-in user share their OWN logs with another
+// account by username. The grantor is always the caller (never taken from the
+// request), and neither account's role changes: two people can each grant the
+// other and each be both patient and observer.
 // POST /api/partner/grant
 func (h *PartnerHandler) GrantAccess(c *gin.Context) {
 	patientID := c.GetString(middleware.ContextUserID)
-	role := c.GetString(middleware.ContextRole)
-	if role != models.RolePatient && role != models.RoleAdmin {
-		c.JSON(http.StatusForbidden, gin.H{"error": "only patients can grant partner access"})
-		return
-	}
 	var req struct {
 		PartnerUsername string `json:"partner_username"`
 		PartnerEmail    string `json:"partner_email"` // legacy alias
@@ -86,9 +84,13 @@ func (h *PartnerHandler) GrantAccess(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "partner account not found; they must register first"})
 		return
 	}
-	// Promote role to partner if still patient-only shell — keep admin as-is
-	if partner.Role == models.RolePatient {
-		h.DB.Model(&partner).Update("role", models.RolePartner)
+	if partner.ID == patientID {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "you already have access to your own logs"})
+		return
+	}
+	if !partner.IsActive {
+		c.JSON(http.StatusNotFound, gin.H{"error": "partner account not found; they must register first"})
+		return
 	}
 
 	var existing models.PartnerAccess
@@ -113,6 +115,47 @@ func (h *PartnerHandler) GrantAccess(c *gin.Context) {
 		h.Notify.PartnerGranted(patientID, partner.ID)
 	}
 	c.JSON(http.StatusCreated, access)
+}
+
+// ListGranted returns the people the caller has shared their own logs with.
+// GET /api/partner/granted
+func (h *PartnerHandler) ListGranted(c *gin.Context) {
+	patientID := c.GetString(middleware.ContextUserID)
+	var access []models.PartnerAccess
+	if err := h.DB.Where("patient_id = ?", patientID).Order("created_at asc").Find(&access).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "query failed"})
+		return
+	}
+	type row struct {
+		PartnerID   string    `json:"partner_id"`
+		Username    string    `json:"username"`
+		DisplayName string    `json:"display_name"`
+		CanWrite    bool      `json:"can_write"`
+		CreatedAt   time.Time `json:"created_at"`
+	}
+	out := make([]row, 0, len(access))
+	for _, a := range access {
+		var u models.User
+		_ = h.DB.Select("username", "display_name", "email").First(&u, "id = ?", a.PartnerID).Error
+		out = append(out, row{PartnerID: a.PartnerID, Username: u.Username, DisplayName: u.Display(), CanWrite: a.CanWrite, CreatedAt: a.CreatedAt})
+	}
+	c.JSON(http.StatusOK, gin.H{"partners": out})
+}
+
+// RevokeGrant removes a partner's access to the caller's own logs.
+// DELETE /api/partner/grant/:partnerId
+func (h *PartnerHandler) RevokeGrant(c *gin.Context) {
+	patientID := c.GetString(middleware.ContextUserID)
+	res := h.DB.Where("patient_id = ? AND partner_id = ?", patientID, c.Param("partnerId")).Delete(&models.PartnerAccess{})
+	if res.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "revoke failed"})
+		return
+	}
+	if res.RowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "no such grant"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "revoked"})
 }
 
 // PatientLogs returns timeline for an authorized patient.
@@ -146,10 +189,7 @@ func (h *PartnerHandler) PatientTags(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "patient not found"})
 		return
 	}
-	enabled := packs.ParseEnabledCSV(patient.EnabledPacks)
-	if patient.EnabledPacks == "" {
-		enabled = packs.ParseEnabledCSV(packs.DefaultEnabledPacks)
-	}
+	enabled := packs.ResolveEnabled(patient.EnabledPacks)
 	effective := packs.EffectiveKeys(enabled)
 	assigned := packs.AssignedSystemKeys()
 

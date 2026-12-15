@@ -1,11 +1,18 @@
 import { api } from "./api.js";
 import { appConfirm } from "./dialog.js";
+import { catalogSignature, runExclusive } from "./helpers.js";
+import { countSelected, headerText, isCollapsible, startsExpanded } from "./tag-groups.js";
 import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags.js";
 
 const selectedTags = new Set();
 const editSelectedTags = new Set();
 let editingLogId = null;
 let openSwipeEl = null;
+let renderedSig = ""; // signature of the catalog currently drawn in #tag-picker
+let loadSeq = 0;
+const saveState = { busy: false };
+const editSaveState = { busy: false };
+const deleting = new Set();
 
 const SWIPE_THRESHOLD = 72;
 const SWIPE_MAX = 96;
@@ -38,6 +45,7 @@ export function initPatient() {
       document.getElementById("user-chip")?.click();
       return;
     }
+    if (toggleTagGroup(e.target)) return;
     const btn = e.target.closest("button[data-tag]");
     if (!btn) return;
     const tag = btn.dataset.tag;
@@ -48,25 +56,65 @@ export function initPatient() {
       selectedTags.add(tag);
       btn.classList.add("selected");
     }
+    updateGroupCount(btn.closest(".tag-group"), selectedTags);
   });
 
   document.getElementById("btn-save-log")?.addEventListener("click", saveLog);
   wireLogListGestures();
   wireEditSheet();
-  loadTags().then(() => refreshLogs());
 }
 
+/**
+ * Load/refresh the Home tag picker WITHOUT touching the user's selection.
+ * The picker is only re-rendered when the catalog changed; when it is, chips
+ * are re-drawn with the current selection and each group keeps its open/closed
+ * state. Selection is cleared only after a successful save or resetPatientForm().
+ */
 export async function loadTags() {
   const picker = document.getElementById("tag-picker");
   if (!picker) return;
-  selectedTags.clear();
+  const seq = ++loadSeq;
   try {
     await ensureTagCatalog();
     const data = await api("/api/tags");
-    picker.innerHTML = renderTagPickerHTML(data, { selected: selectedTags });
+    if (seq !== loadSeq) return; // a newer refresh superseded this one
+    const sig = catalogSignature(data);
+    if (sig === renderedSig && picker.querySelector(".tag-group, .tag-group-chips")) return;
+    const openState = new Map();
+    picker.querySelectorAll(".tag-group--collapsible").forEach((g) => {
+      const t = g.querySelector(".tag-group-toggle");
+      if (t) openState.set(g.dataset.pack, t.getAttribute("aria-expanded") === "true");
+    });
+    pruneSelection(data);
+    picker.innerHTML = renderTagPickerHTML(data, { selected: selectedTags, openState });
+    renderedSig = sig;
   } catch {
-    picker.innerHTML = `<span class="muted">Could not load tags</span>`;
+    if (seq !== loadSeq) return;
+    if (!picker.querySelector("button[data-tag]")) {
+      picker.innerHTML = `<span class="muted">Could not load tags</span>`;
+      renderedSig = "";
+    }
   }
+}
+
+/** Drop selected keys that are no longer offered (e.g. a pack was switched off). */
+function pruneSelection(data) {
+  const known = new Set();
+  for (const g of data.groups || []) for (const t of g.tags || []) known.add(t.key);
+  for (const t of data.tags || []) known.add(t.key);
+  if (!known.size) return;
+  for (const k of [...selectedTags]) if (!known.has(k)) selectedTags.delete(k);
+}
+
+/** Explicit reset (sign-out): forget the in-progress entry. */
+export function resetPatientForm() {
+  selectedTags.clear();
+  renderedSig = "";
+  loadSeq++;
+  const picker = document.getElementById("tag-picker");
+  if (picker) picker.innerHTML = "";
+  const notes = document.getElementById("log-notes");
+  if (notes) notes.value = "";
 }
 
 /**
@@ -74,7 +122,10 @@ export async function loadTags() {
  * @param {{ tags?: any[], groups?: any[], only_general?: boolean }} data
  * @param {{ selected?: Set<string>, extraKeys?: string[] }} opts
  */
+let pickerSeq = 0;
+
 function renderTagPickerHTML(data, opts = {}) {
+  pickerSeq++;
   const selected = opts.selected || new Set();
   const groups = Array.isArray(data.groups) ? data.groups : null;
   const flat = data.tags || [];
@@ -94,9 +145,22 @@ function renderTagPickerHTML(data, opts = {}) {
           .map((t) => tagChipButton(t.key, t.label || t.key, selected.has(t.key)))
           .join("");
         if (!chips) return "";
-        return `<div class="tag-group" data-pack="${escapeAttr(g.key)}">
-          <div class="tag-group-label">${escapeHtml(g.label || g.key)}</div>
+        const label = g.label || g.key;
+        if (!isCollapsible(g.key)) {
+          return `<div class="tag-group" data-pack="${escapeAttr(g.key)}">
+          <div class="tag-group-label">${escapeHtml(label)}</div>
           <div class="tag-group-chips tags">${chips}</div>
+        </div>`;
+        }
+        const open = opts.openState?.has(g.key) ? opts.openState.get(g.key) : startsExpanded(g.tags, selected);
+        const count = countSelected(g.tags, selected);
+        const cid = `tg-${pickerSeq}-${escapeAttr(g.key)}`;
+        return `<div class="tag-group tag-group--collapsible" data-pack="${escapeAttr(g.key)}">
+          <button type="button" class="tag-group-toggle" aria-expanded="${open}" aria-controls="${cid}" data-label="${escapeAttr(label)}">
+            <span class="tag-group-toggle-text">${escapeHtml(headerText(label, count))}</span>
+            <svg class="tag-group-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="tag-group-chips tags" id="${cid}"${open ? "" : " hidden"}>${chips}</div>
         </div>`;
       })
       .join("");
@@ -129,33 +193,69 @@ function renderTagPickerHTML(data, opts = {}) {
   return html;
 }
 
+/** Expand/collapse a group when its header is clicked. Returns true if handled. */
+function toggleTagGroup(target) {
+  const head = target.closest?.(".tag-group-toggle");
+  if (!head) return false;
+  const open = head.getAttribute("aria-expanded") !== "true";
+  head.setAttribute("aria-expanded", String(open));
+  const chips = head.parentElement?.querySelector(".tag-group-chips");
+  if (chips) chips.hidden = !open;
+  return true;
+}
+
+/** Refresh the "Label · N" count in a collapsible group's header. */
+function updateGroupCount(group, selected) {
+  const head = group?.querySelector(".tag-group-toggle");
+  if (!head) return;
+  const keys = [...group.querySelectorAll("button[data-tag]")].map((b) => ({ key: b.dataset.tag }));
+  head.querySelector(".tag-group-toggle-text").textContent = headerText(
+    head.dataset.label,
+    countSelected(keys, selected),
+  );
+}
+
 function tagChipButton(key, label, isSelected) {
   const sel = isSelected ? ' class="selected"' : "";
   return `<button type="button"${sel} data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
 }
 
 async function saveLog() {
+  const btn = document.getElementById("btn-save-log");
   const status = document.getElementById("log-status");
-  status.textContent = "Saving…";
-  status.classList.remove("error");
-  try {
-    await api("/api/logs", {
-      method: "POST",
-      body: {
-        pain_level: Number(document.getElementById("pain-slider").value),
-        short_notes: document.getElementById("log-notes").value,
-        tags: [...selectedTags].join(","),
-      },
-    });
-    status.textContent = "Saved";
-    document.getElementById("log-notes").value = "";
-    selectedTags.clear();
-    document.querySelectorAll("#tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
-    await refreshLogs();
-  } catch (err) {
-    status.textContent = err.message;
-    status.classList.add("error");
-  }
+  await runExclusive(saveState, async () => {
+    const idleLabel = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Saving…";
+    }
+    status.textContent = "Saving…";
+    status.classList.remove("error");
+    try {
+      await api("/api/logs", {
+        method: "POST",
+        body: {
+          pain_level: Number(document.getElementById("pain-slider").value),
+          short_notes: document.getElementById("log-notes").value,
+          tags: [...selectedTags].join(","),
+        },
+      });
+      status.textContent = "Saved";
+      document.getElementById("log-notes").value = "";
+      selectedTags.clear();
+      document.querySelectorAll("#tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
+      document.querySelectorAll("#tag-picker .tag-group--collapsible").forEach((g) => updateGroupCount(g, selectedTags));
+      await refreshLogs();
+    } catch (err) {
+      status.textContent = err.message;
+      status.classList.add("error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = idleLabel;
+      }
+    }
+  });
 }
 
 export async function refreshLogs() {
@@ -183,14 +283,21 @@ export function renderEntryCard(l) {
   const id = l.id;
   const swipable = !l.is_observation;
 
+  const when = formatWhen(l.created_at);
   const cardInner = `
       <div class="entry-top">
-        <time class="entry-when">${escapeHtml(formatWhen(l.created_at))}</time>
+        <time class="entry-when">${escapeHtml(when)}</time>
         ${painBadge(pain)}
         ${l.is_observation ? '<span class="badge obs-badge">Observation</span>' : ""}
       </div>
       ${notes ? `<div class="entry-notes">${escapeHtml(notes)}</div>` : `<div class="entry-notes muted">No notes</div>`}
       ${l.tags ? renderTagBadges(l.tags) : ""}`;
+
+  const actions = `
+      <div class="entry-actions">
+        <button type="button" class="entry-act" data-act="edit" aria-label="Edit entry from ${escapeAttr(when)}">Edit</button>
+        <button type="button" class="entry-act entry-act--danger" data-act="delete" aria-label="Delete entry from ${escapeAttr(when)}">Delete</button>
+      </div>`;
 
   if (!swipable) {
     return `
@@ -218,8 +325,9 @@ export function renderEntryCard(l) {
       <div class="entry-swipe-rail entry-swipe-rail--delete" aria-hidden="true">
         <span class="swipe-action-label">Delete</span>
       </div>
-      <div class="entry-card entry-swipe-front" data-pain-band="${band}" tabindex="0">
+      <div class="entry-card entry-swipe-front" data-pain-band="${band}">
         ${cardInner}
+        ${actions}
       </div>
     </li>`;
 }
@@ -241,6 +349,7 @@ function wireLogListGestures() {
   let axis = null; // 'x' | 'y'
 
   const onStart = (x, y, target) => {
+    if (target.closest("[data-act]")) return; // buttons are plain clicks, not swipes
     const row = target.closest(".entry-swipe");
     if (!row) return;
     if (openSwipeEl && openSwipeEl !== row) closeOpenSwipe();
@@ -328,6 +437,7 @@ function wireLogListGestures() {
   // Pointer (desktop trackpad / mouse drag)
   list.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.target.closest("[data-act]")) return;
     const row = e.target.closest(".entry-swipe");
     if (!row) return;
     onStart(e.clientX, e.clientY, e.target);
@@ -342,12 +452,12 @@ function wireLogListGestures() {
 }
 
 function onListClick(e) {
-  const row = e.target.closest(".entry-swipe");
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const row = btn.closest(".entry-swipe");
   if (!row) return;
-  // Click rails if already open
-  if (e.target.closest(".entry-swipe-rail--delete") || Math.abs(getTranslateX(row)) > 40) {
-    // ignore accidental clicks while open; delete goes through swipe end
-  }
+  if (btn.dataset.act === "edit") openEditFromRow(row);
+  else if (btn.dataset.act === "delete") void confirmDelete(row);
 }
 
 function getTranslateX(row) {
@@ -374,6 +484,17 @@ function closeOpenSwipe() {
 
 async function confirmDelete(row) {
   const id = row.dataset.id;
+  if (deleting.has(id)) return; // one confirmation / request per entry at a time
+  deleting.add(id);
+  try {
+    await doConfirmDelete(row, id);
+  } finally {
+    deleting.delete(id);
+  }
+}
+
+async function doConfirmDelete(row, id) {
+  // Every delete path (button or swipe) must pass through this dialog.
   const ok = await appConfirm({
     title: "Delete entry?",
     message: "This check-in will be removed from your history. This cannot be undone.",
@@ -418,6 +539,7 @@ function wireEditSheet() {
   editSlider?.addEventListener("input", () => syncPainUI(editSlider, editPain));
 
   document.getElementById("edit-tag-picker")?.addEventListener("click", (e) => {
+    if (toggleTagGroup(e.target)) return;
     const btn = e.target.closest("button[data-tag]");
     if (!btn) return;
     const tag = btn.dataset.tag;
@@ -428,6 +550,7 @@ function wireEditSheet() {
       editSelectedTags.add(tag);
       btn.classList.add("selected");
     }
+    updateGroupCount(btn.closest(".tag-group"), editSelectedTags);
   });
 
   sheet.querySelectorAll("[data-edit-dismiss]").forEach((el) => {
@@ -504,13 +627,21 @@ function closeEditSheet() {
   closeOpenSwipe();
 }
 
-async function saveEditSheet() {
+function saveEditSheet() {
+  return runExclusive(editSaveState, doSaveEditSheet);
+}
+
+async function doSaveEditSheet() {
   if (!editingLogId) return;
   const st = document.getElementById("entry-edit-status");
   const btn = document.getElementById("btn-entry-edit-save");
   st?.classList.remove("error");
   if (st) st.textContent = "Saving…";
-  if (btn) btn.disabled = true;
+  const idleLabel = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Saving…";
+  }
   try {
     await api(`/api/logs/${encodeURIComponent(editingLogId)}`, {
       method: "PATCH",
@@ -533,7 +664,10 @@ async function saveEditSheet() {
       st.classList.add("error");
     }
   } finally {
-    if (btn) btn.disabled = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = idleLabel;
+    }
   }
 }
 

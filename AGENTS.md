@@ -11,7 +11,7 @@ Passwordless multi-condition health PWA: WebAuthn passkeys, patient logs, partne
 | API | Go 1.27.x, Gin, GORM |
 | DB | SQLite (pure Go `glebarez/sqlite`) only; no other driver is wired in |
 | Auth | `go-webauthn/webauthn` only — **no passwords** |
-| Frontend | Vanilla SPA under `frontend/` (no heavy framework); Node 24 for lint only |
+| Frontend | Vanilla SPA under `frontend/` (no heavy framework); Node 24 for lint + `npm test` (`node --test`, pure helpers in `frontend/js/helpers.js` / `tag-groups.js`) |
 | Images | Multi-arch Docker → GHCR `ghcr.io/mackiefamilyco/l5s1`; runtime `debian:trixie-slim`, non-root `l5s1` user |
 
 Repo: **https://github.com/mackiefamilyco/l5s1**  
@@ -26,6 +26,7 @@ Branches: **`dev`** = app; **`main`** = thin landing README only.
 make up        # Docker, passkeys in ./data
 make test      # Go tests
 make security  # vet + gosec + govulncheck + eslint
+(cd frontend && npm test)  # frontend unit tests
 make run       # host process, same ./data
 ```
 
@@ -50,6 +51,13 @@ When ready to release:
 5. Optionally refresh `main` landing from `README.main.md`
 
 Image tags published on beta cut: `v0.0.1-beta.N`, `latest`, `dev` (alias of newest beta), `sha-<short>`.
+
+## Frontend notes
+
+- Any new file under `frontend/js/` must be added to the `PRECACHE` list in `frontend/sw.js`, and the `CACHE` name bumped whenever served files change (currently `l5s1-v30-beta36`).
+- Keep DOM-free logic in `helpers.js` / `tag-groups.js` so it can be tested with `node --test`.
+- `users.enabled_packs`: empty = never set (default stenosis), `none` = explicitly no optional packs. Use `packs.ResolveEnabled` / `packs.StorageValue`, never compare to `""` in handlers.
+- `last_visit_at` is a calendar date (UTC midnight): format with UTC fields (`calendarDateInput`).
 
 ## Version display
 
@@ -113,7 +121,10 @@ docker compose pull && docker compose up -d
 ## Data / safety
 
 - Never commit `./data` or `*.db`
-- `make data-backup` / `make data-reset` (reset requires typing `YES`)
+- `make data-backup` (atomic `VACUUM INTO` via `cmd/dbbackup`, WAL-safe) / `make data-reset` (reset requires typing `YES`) / `make db-check DB=<copy>` (read-only foreign_key_check)
+- SQLite is WAL: `l5s1.db-wal` / `-shm` sit beside the DB — bind-mount all of `./data`, never copy `l5s1.db` alone while running
+- Any data migration: backup first (`backupBeforeMigrations`), idempotent, recorded in `migration_state`, tested against a legacy fixture twice (see `internal/database/sqlite_test.go`)
+- Passkeys are never deleted at startup. `TRUSTED_PROXIES` controls which peers may set `X-Forwarded-For`
 - Seeded shells (admin, demo users) may exist without passkeys. `ALLOW_SIGNUPS` (default **off**) gates claiming them via Create account; demo seeding needs `SEED_DEMO_ACCOUNTS=true` (dev only). Hosted bootstrap: enable `ALLOW_SIGNUPS` briefly to bind the admin passkey, then disable — see `deploy/lazyapp/README.md`
 
 ## Layout (short)

@@ -8,18 +8,19 @@ import (
 
 func TestLoadDefaultsAreSafe(t *testing.T) {
 	for _, k := range []string{"DATA_DIR", "DATABASE_DSN", "WEBAUTHN_ORIGINS", "WEBAUTHN_RP_ID", "PORT",
-		"SEED_ADMIN_USERNAME", "SEED_ADMIN_EMAIL", "SEED_DEMO_ACCOUNTS", "ALLOW_SIGNUPS", "SESSION_COOKIE"} {
+		"SEED_ADMIN_USERNAME", "SEED_ADMIN_EMAIL", "SEED_DEMO_ACCOUNTS", "ALLOW_SIGNUPS", "SESSION_COOKIE", "TRUSTED_PROXIES"} {
 		t.Setenv(k, "")
 	}
 	c := Load()
 	require.Equal(t, "8080", c.Port)
 	require.Equal(t, "localhost", c.RPID)
 	require.Equal(t, []string{"http://localhost:8080"}, c.RPOrigins)
-	require.Equal(t, "file:data/l5s1.db?cache=shared&mode=rwc", c.DatabaseDSN)
+	require.Equal(t, "file:data/l5s1.db?mode=rwc", c.DatabaseDSN)
 	require.Equal(t, "l5s1_session", c.SessionCookie)
 	require.Equal(t, "admin", c.SeedAdminEmail)
 	require.False(t, c.SeedDemoAccounts, "demo seeding is off by default")
 	require.False(t, c.AllowSignupsInitial, "signups are off by default")
+	require.Empty(t, c.TrustedProxies, "empty = router built-in defaults")
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -32,6 +33,8 @@ func TestLoadOverrides(t *testing.T) {
 	require.Equal(t, []string{"https://a.example", "https://b.example"}, c.RPOrigins)
 	require.Equal(t, "root", c.SeedAdminEmail, "SEED_ADMIN_USERNAME wins")
 	require.True(t, c.AllowSignupsInitial)
+	t.Setenv("TRUSTED_PROXIES", " 10.1.0.0/16 , 192.0.2.1 ,")
+	require.Equal(t, []string{"10.1.0.0/16", "192.0.2.1"}, Load().TrustedProxies)
 	require.False(t, c.SeedDemoAccounts, "unparseable bool falls back to default")
 }
 

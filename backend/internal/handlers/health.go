@@ -268,10 +268,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	}
 
 	until := time.Now().UTC()
-	enabled := packs.ParseEnabledCSV(subject.EnabledPacks)
-	if subject.EnabledPacks == "" {
-		enabled = packs.ParseEnabledCSV(packs.DefaultEnabledPacks)
-	}
+	enabled := packs.ResolveEnabled(subject.EnabledPacks)
 
 	// Specialty / pack filter (cardiologist → heart, etc.)
 	packFilter := strings.ToLower(strings.TrimSpace(c.Query("pack")))

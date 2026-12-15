@@ -19,6 +19,9 @@ type Config struct {
 	SeedAdminEmail      string
 	SeedDemoAccounts    bool
 	AllowSignupsInitial bool
+	// TrustedProxies are the CIDRs/IPs whose X-Forwarded-For is believed.
+	// Empty means "use router.DefaultTrustedProxies".
+	TrustedProxies []string
 }
 
 // Load reads configuration from environment with safe local defaults.
@@ -32,7 +35,7 @@ type Config struct {
 // turn it off — brand-new accounts always need an admin invite regardless.
 func Load() Config {
 	dataDir := env("DATA_DIR", "./data")
-	defaultDSN := "file:" + filepath.ToSlash(filepath.Join(dataDir, "l5s1.db")) + "?cache=shared&mode=rwc"
+	defaultDSN := "file:" + filepath.ToSlash(filepath.Join(dataDir, "l5s1.db")) + "?mode=rwc"
 	origins := env("WEBAUTHN_ORIGINS", "http://localhost:8080")
 
 	return Config{
@@ -50,6 +53,8 @@ func Load() Config {
 		SeedDemoAccounts: envBool("SEED_DEMO_ACCOUNTS", false),
 		// Initial ALLOW_SIGNUPS flag value (see hosted note above).
 		AllowSignupsInitial: envBool("ALLOW_SIGNUPS", false),
+		// Comma-separated CIDRs/IPs of reverse proxies (default: loopback + private ranges).
+		TrustedProxies: splitCSV(os.Getenv("TRUSTED_PROXIES")),
 	}
 }
 
