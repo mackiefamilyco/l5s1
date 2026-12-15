@@ -53,8 +53,9 @@ All routes live under `/api`. Everything except `auth/register|login/*`, `auth/l
 
 ### Auth
 
-- `POST /api/auth/register/begin`, `POST /api/auth/register/finish` — new account (invite), claim shell, or add device (device code)
-- `POST /api/auth/login/begin`, `POST /api/auth/login/finish`
+- `POST /api/auth/register/begin`, `POST /api/auth/register/finish` — new account (invite), claim shell, or add device (device code); new registrations request `residentKey: "preferred"` so modern passkeys are discoverable while keeping compatibility with non-resident keys
+- `POST /api/auth/login/begin`, `POST /api/auth/login/finish` — username/email fallback sign-in (works with older non-discoverable passkeys)
+- `POST /api/auth/login/discoverable/begin`, `POST /api/auth/login/discoverable/finish` — usernameless passkey sign-in (`BeginDiscoverableLogin` / `ValidatePasskeyLogin`, uniform non-enumerating errors, rate-limited)
 - `POST /api/auth/logout`
 - `GET  /api/auth/me`, `PATCH /api/auth/profile`
 - `PATCH|DELETE /api/auth/devices/:credId` — rename / revoke a passkey
@@ -64,18 +65,18 @@ All routes live under `/api`. Everything except `auth/register|login/*`, `auth/l
 
 - `POST /api/logs`, `GET /api/logs`
 - `PATCH|DELETE /api/logs/:id`
-- `GET  /api/logs/export?format=json|csv`
-- `GET  /api/logs/summary` — clinician aggregates (`since`, `since_last_visit=1`, `pack`)
+- `GET  /api/logs/export?format=json|csv` — CSV keeps the original 7 columns (`id`, `created_at`, `pain_level`, `short_notes`, `tags`, `is_observation`, `author_id`), appends `author_name` and readable `tag_labels`, and neutralizes OWASP spreadsheet formula injection (`=`, `+`, `-`, `@`, tab, CR) in every text cell
+- `GET  /api/logs/summary` — clinician aggregates (`since`, `since_last_visit=1`, `pack`); pack focus includes custom tags assigned via `tags.pack_key`
 
 ### Tags and condition packs
 
-- `GET /api/tags` — active tags for the signed-in user
-- `GET|PUT /api/packs` — available / enabled condition packs. `users.enabled_packs`: empty/NULL = never set (default pack, stenosis); `none` = the user explicitly turned every optional pack off (General only); otherwise a CSV. No schema change; startup backfill only touches empty/NULL.
+- `GET /api/tags` — active tags for the signed-in user; custom tags with a `pack_key` belong to that pack's group (hidden when an optional pack is disabled; `NULL` = unassigned / "More")
+- `GET|PUT /api/packs` — available / enabled condition packs (includes active custom tags with matching `pack_key`). `users.enabled_packs`: empty/NULL = never set (default pack, stenosis); `none` = the user explicitly turned every optional pack off (General only); otherwise a CSV. No schema change; startup backfill only touches empty/NULL.
 
 ### Notifications and Web Push
 
 - `GET /api/notifications`, `GET /api/notifications/unread-count`, `POST /api/notifications/read-all`, `POST /api/notifications/:id/read`
-- `GET /api/push/vapid-public-key` (public), `GET /api/push/status`, `POST|DELETE /api/push/subscribe`
+- `GET /api/push/vapid-public-key` (public), `GET /api/push/status` (account summary), `POST /api/push/status` (per-device exact endpoint check returning `{enabled, subscribed, total, subscription_count}`; endpoint is treated as a secret and never logged), `POST|DELETE /api/push/subscribe`
 
 ### Partner
 
@@ -87,11 +88,11 @@ All routes live under `/api`. Everything except `auth/register|login/*`, `auth/l
 
 ### Admin
 
-- `GET|PUT /api/admin/config` (secrets such as `VAPID_PRIVATE_KEY` are redacted in both responses; sending `[redacted]` back never overwrites a secret)
+- `GET|PUT /api/admin/config` (secrets such as `VAPID_PRIVATE_KEY` are redacted in both responses; sending `[redacted]` back never overwrites a secret; `ALLOW_SIGNUPS` accepts JSON boolean or `"true"`/`"false"` and is returned both in `config` and as top-level `allow_signups`)
 - `GET /api/admin/backup` — admin-only SQLite snapshot download (VACUUM INTO, throttled, same-origin only)
-- `GET /api/admin/users`, `PATCH /api/admin/users/:id`, `DELETE /api/admin/users/:id/credentials/:credId`
+- `GET /api/admin/users`, `PATCH /api/admin/users/:id` (role selector `patient`/`partner`/`admin` with safety rails against self-lock, self-demotion, and demoting or deactivating the last active admin), `DELETE /api/admin/users/:id/credentials/:credId`
 - `GET|POST /api/admin/invites`, `PATCH /api/admin/invites/:id`
-- `GET|POST /api/admin/tags`, `PATCH|DELETE /api/admin/tags/:id`, `POST /api/admin/tags/:id/move`, `POST /api/admin/tags/apply-recommended`
+- `GET|POST /api/admin/tags` (single-pass usage counts over `health_logs`; optional `pack_key` on custom tags), `PATCH|DELETE /api/admin/tags/:id`, `POST /api/admin/tags/:id/move`, `POST /api/admin/tags/apply-recommended`
 
 ### Ops
 

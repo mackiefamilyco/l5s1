@@ -57,6 +57,7 @@ Image tags published on beta cut: `v0.0.1-beta.N`, `latest`, `dev` (alias of new
 - Any new file under `frontend/js/` must be added to the `PRECACHE` list in `frontend/sw.js`, and the `CACHE` name bumped whenever served files change (currently `l5s1-v30-beta36`).
 - Keep DOM-free logic in `helpers.js` / `tag-groups.js` so it can be tested with `node --test`.
 - `users.enabled_packs`: empty = never set (default stenosis), `none` = explicitly no optional packs. Use `packs.ResolveEnabled` / `packs.StorageValue`, never compare to `""` in handlers.
+- `tags.pack_key`: nullable optional pack key for custom tags (`NULL` = unassigned / "More"); migrated via `beta36-tags-pack-key` in `migration_state`.
 - `last_visit_at` is a calendar date (UTC midnight): format with UTC fields (`calendarDateInput`).
 
 ## Version display
@@ -75,7 +76,7 @@ Image tags published on beta cut: `v0.0.1-beta.N`, `latest`, `dev` (alias of new
 | Origins | Exact match to browser origin |
 | Storage | Credential public keys + users in SQLite under **`./data`** (bind mount) |
 | Sessions | In-memory — re-login after restart; passkeys remain |
-| Multi-device | One user → many credentials |
+| Multi-device | One user → many credentials; discoverable sign-in via `/api/auth/login/discoverable/{begin,finish}` (`residentKey: "preferred"` on new registrations) with username `/login/{begin,finish}` fallback |
 
 ### Second device bootstrap
 
