@@ -9,7 +9,7 @@ Passwordless multi-condition health PWA: WebAuthn passkeys, patient logs, partne
 | Layer | Stack |
 |-------|--------|
 | API | Go 1.27.x, Gin, GORM |
-| DB | SQLite (pure Go `glebarez/sqlite`) locally; Postgres later optional |
+| DB | SQLite (pure Go `glebarez/sqlite`) only; no other driver is wired in |
 | Auth | `go-webauthn/webauthn` only — **no passwords** |
 | Frontend | Vanilla SPA under `frontend/` (no heavy framework); Node 24 for lint only |
 | Images | Multi-arch Docker → GHCR `ghcr.io/mackiefamilyco/l5s1`; runtime `debian:trixie-slim`, non-root `l5s1` user |
@@ -35,6 +35,8 @@ make run       # host process, same ./data
 | PR | Yes (same) | No |
 | Tag `v*-beta.*` | Yes | Yes (parallel native amd64 + arm64) |
 | `workflow_dispatch` | Yes | Yes |
+
+Dependabot (`.github/dependabot.yml`) opens weekly grouped minor/patch PRs against `dev` for Go modules, npm, GitHub Actions and Docker; Node stays on 24 LTS (ignore `>=25`).
 
 Container builds: **no QEMU** — matrix on `ubuntu-latest` + `ubuntu-24.04-arm`, then merge digests.  
 Dockerfile skips `go test` (CI / `make test` cover that). Expect ~3–6 min vs ~15–18 min QEMU multi-arch.

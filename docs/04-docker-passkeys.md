@@ -100,4 +100,4 @@ Passkeys are **not** shared with local `localhost` registrations.
 
 ## Production note
 
-For real deploys: HTTPS, real domain as RPID, `SECURE_COOKIE=true`, `ALLOW_SIGNUPS=false` (default), demo seeding off, and a managed volume or Postgres — not `localhost`.
+For real deploys: HTTPS, real domain as RPID, `SECURE_COOKIE=true`, `ALLOW_SIGNUPS=false` (default), demo seeding off, and a host bind mount for `./data` (SQLite is the only supported database) — not `localhost`.

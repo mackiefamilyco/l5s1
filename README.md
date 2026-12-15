@@ -17,7 +17,9 @@
 
 **l5s1 is part of SteadyHarden, a trade name of Mackie Family Co. LLC.**
 
-L5S1 is a **passwordless progressive web app** for multi-condition health tracking. It is designed for people managing overlapping issues (lumbar stenosis / L5–S1 focus, IBD flares, blood pressure, glucose, and similar) who want a **private, low-friction log** they can use daily and share selectively with a care partner or clinician.
+L5S1 is a **passwordless progressive web app** for personal multi-condition symptom and measurement logging. It gives people with several overlapping issues a **private, low-friction daily log** that they can share selectively with a care partner or a clinician. Optional condition packs (spine/stenosis, diabetes, UC/IBD, heart, sleep apnea) choose which tags appear in the check-in.
+
+> **Not a medical device.** L5S1 is a personal logging tool. It does not diagnose, treat, monitor or give medical advice, and it is not a substitute for professional care.
 
 | | |
 |--|--|
@@ -28,19 +30,21 @@ L5S1 is a **passwordless progressive web app** for multi-condition health tracki
 
 ### Product surface
 
-- **Patient** — pain 1–10, notes, curated tags; swipe recent entries to edit or delete  
-- **Partner** — observation access granted by the patient  
-- **Clinician summary** — averages, histograms, tag frequency, timeline  
+- **Patient** — pain 1–10, notes, curated tags (filtered by the condition packs you enable); swipe recent entries to edit or delete; export your logs as CSV or JSON  
+- **Partner** — observation access granted by the patient; partners with write access can add observations  
+- **Clinician summary** — averages, pain histogram, tag frequency, timeline; optional "since last visit" and per-condition focus  
+- **Notifications** — in-app notifications between patient and partner, plus optional Web Push (VAPID)  
 - **Admin** — invite codes, user lock/roles/email, passkey revoke, tag catalog (default vs custom)
 
 ## Container images (GHCR)
 
 Images build on **`v*-beta.*` tags only** (not every `dev` push).
 
-The repo moved to the **mackiefamilyco** org, so images published from the next
-beta tag onward live at `ghcr.io/mackiefamilyco/l5s1`. Until that tag is cut,
-pull the current images from `ghcr.io/notfixingit3/l5s1`. The old
-`ghcr.io/notfixingit3/l5s1` package stays as a rollback for now.
+The repo lives in the **mackiefamilyco** org and images publish to
+`ghcr.io/mackiefamilyco/l5s1` from `v0.0.1-beta.36` onward. Earlier betas
+(up to `v0.0.1-beta.35`) were published under the previous owner path
+`ghcr.io/notfixingit3/l5s1`, which is kept **only as a rollback target for
+beta.35**; do not use it for new deployments.
 
 | Tag | Meaning |
 |-----|---------|
@@ -83,9 +87,31 @@ echo $GITHUB_TOKEN | docker login ghcr.io -u USERNAME --password-stdin
 
 Template under [`deploy/lazyapp/`](./deploy/lazyapp/) — Traefik, Let's Encrypt, WebAuthn for **`l5s1.com`** / `www.l5s1.com`, SQLite on a host bind `./data`.
 
+## Configuration
+
+Environment variables (see [`.env.example`](./.env.example) and [`deploy/lazyapp/`](./deploy/lazyapp/)):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `PORT` | `8080` | HTTP listen port |
+| `DATA_DIR` | `./data` (`/data` in the image) | SQLite + passkey storage — bind-mount it |
+| `DATABASE_DSN` | `file:<DATA_DIR>/l5s1.db?cache=shared&mode=rwc` | SQLite DSN |
+| `FRONTEND_DIR` | `../frontend` (`/app/frontend` in the image) | Static SPA directory |
+| `WEBAUTHN_RP_ID` | `localhost` | Relying-party id; keep stable per environment |
+| `WEBAUTHN_ORIGINS` | `http://localhost:8080` | Comma-separated exact browser origins (also the CORS allowlist) |
+| `WEBAUTHN_RP_DISPLAY_NAME` | `L5S1 Health Registry` | Name shown in the passkey prompt |
+| `SESSION_COOKIE` | `l5s1_session` | Session cookie name |
+| `SECURE_COOKIE` | `false` | Set `true` behind HTTPS |
+| `SEED_ADMIN_USERNAME` | `admin` | Username of the seeded admin shell (`SEED_ADMIN_EMAIL` is a legacy alias) |
+| `ALLOW_SIGNUPS` | `false` | Allow claiming passkey-less seeded shells; new accounts always need an invite |
+| `SEED_DEMO_ACCOUNTS` | `false` | Seed demo accounts (local dev only) |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | generated on first start, stored in SQLite | Web Push keys |
+| `VAPID_SUBJECT` | `https://l5s1.com` | Web Push contact (`https://` URL or `mailto:`) |
+| `GIN_MODE` | `release` in the image | Gin mode |
+
 ## Local development
 
-CI runs on every `dev` push and PR (tests, vet, gosec, govulncheck, eslint); container images still build on `v*-beta.*` tags only. Test locally before cutting a beta:
+CI runs on every `dev` push and PR (tests, vet, gosec, govulncheck, eslint); container images still build on `v*-beta.*` tags only. Dependabot (weekly, grouped minor/patch, targeting `dev`) watches Go modules, npm, GitHub Actions and Docker. Test locally before cutting a beta:
 
 ```bash
 make up       # Docker (local image, non-root l5s1 user; APP_UID matches your uid)
@@ -99,7 +125,7 @@ curl -s http://localhost:8080/api/version
 ```
 
 When ready: bump `VERSION` / `CHANGELOG.md`, commit,  
-`git tag v0.0.1-beta.N && git push origin v0.0.1-beta.N` → CI + multi-arch GHCR.
+`git tag -a v0.0.1-beta.N -m "…" && git push origin v0.0.1-beta.N` → CI + multi-arch GHCR.
 
 ## Docs
 
@@ -112,6 +138,7 @@ When ready: bump `VERSION` / `CHANGELOG.md`, commit,
 | Multi-device codes | [docs/06-multi-device-codes.md](./docs/06-multi-device-codes.md) |
 | Security scans | [docs/05-security-scan.md](./docs/05-security-scan.md) |
 | Hosted deploy | [deploy/lazyapp/README.md](./deploy/lazyapp/README.md) |
+| Design history (early plans) | [docs/01-brainstorm-webauthn.md](./docs/01-brainstorm-webauthn.md), [02](./docs/02-file-tree-plan.md), [03](./docs/03-execution-walkthrough.md) |
 
 ## Sponsors
 

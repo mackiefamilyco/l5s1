@@ -21,7 +21,7 @@ docker compose up -d
 curl -fsS https://l5s1.com/api/healthz
 ```
 
-The repo moved to the **mackiefamilyco** org; images published from the next beta tag onward live at `ghcr.io/mackiefamilyco/l5s1`. Until that tag is cut, pull the current images from `ghcr.io/notfixingit3/l5s1`. The old `ghcr.io/notfixingit3/l5s1` package stays as a rollback for now.
+The image is `ghcr.io/mackiefamilyco/l5s1` (`v0.0.1-beta.36` and later). For the one-time rollback note about the previous image path, see the root [README](../../README.md#container-images-ghcr).
 
 Refresh after a new beta tag:
 

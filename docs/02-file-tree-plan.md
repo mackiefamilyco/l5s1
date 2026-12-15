@@ -1,5 +1,7 @@
 # Gate 2 — Plan: Local File Tree
 
+> Historical plan from the initial scaffold; the tree below is abbreviated. See [ARCHITECTURE.md](ARCHITECTURE.md) and the repo layout in [AGENTS.md](../AGENTS.md) for the current structure.
+
 ```
 L5S1/
 ├── README.md
@@ -57,4 +59,4 @@ L5S1/
 1. **handlers** call **services/auth/database** only; no SQL in handlers beyond GORM via models.
 2. **models** stay free of HTTP types.
 3. **frontend** is a static SPA; backend serves it in production or CORS for dev.
-4. SQLite by default; `DATABASE_URL` can switch to PostgreSQL later without model changes.
+4. SQLite only today (`DATABASE_DSN`); no other database driver is wired in.

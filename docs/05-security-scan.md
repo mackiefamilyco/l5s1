@@ -14,6 +14,7 @@ plus on beta tags before images publish.
 | Tool | Result | Notes |
 |------|--------|--------|
 | **go vet** | Pass | No issues |
+| **staticcheck** | Pass | `go run honnef.co/go/tools/cmd/staticcheck@latest ./...` (not in CI; run before releases) |
 | **gosec** | Pass (0 issues) | Now runs in CI (pinned v2.30.0), not just locally |
 | **govulncheck** | Pass (0 called vulns) | Pinned v1.11.0; Go 1.27.5 and dependencies refreshed 2026-12-15 (x/net 0.65.0, x/crypto 0.61.0, modernc.org/sqlite 1.64.0; clears GO-2026-7038/7049/7051/7052). Gin 1.12.0, gorm 1.31.2 and go-webauthn 0.18.2 were already current |
 | **go test** | Pass | All package tests, incl. CORS/rate-limit/session-invalidation coverage |

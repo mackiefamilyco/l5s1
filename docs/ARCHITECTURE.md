@@ -4,22 +4,23 @@
 
 _l5s1 is part of SteadyHarden, a trade name of Mackie Family Co. LLC._
 
-Progressive Web App for multi-condition health tracking (lumbar spinal stenosis, UC, blood pressure, type 2 diabetes) with:
+Progressive Web App for personal multi-condition symptom and measurement logging (optional condition packs: spine/stenosis, diabetes, UC/IBD, heart, sleep apnea). It is a logging tool, **not a medical device**. It provides:
 
 - Ultra-low-friction mobile log entry
-- Passwordless multi-device WebAuthn
+- Passwordless multi-device WebAuthn (device codes to enroll extra devices)
 - Partner observation access
-- Clinician “since last appointment” presentation mode
-- Admin lifecycle controls for users and passkeys
+- Clinician “since last visit” summary
+- Admin lifecycle controls for users, invites, passkeys and the tag catalog
 
 ## Stack
 
 | Layer | Choice |
 |-------|--------|
-| API | Go + Gin |
-| ORM / DB | GORM + SQLite (dev) / PostgreSQL (prod-ready models) |
+| API | Go 1.27.x + Gin |
+| ORM / DB | GORM + SQLite (pure Go `glebarez/sqlite`, file under `DATA_DIR`). No other database driver is wired in. |
 | Auth | `github.com/go-webauthn/webauthn` (no passwords) |
-| UI | Static SPA + PWA service worker |
+| Push | `webpush-go` (VAPID), optional |
+| UI | Static vanilla SPA + PWA service worker (`frontend/`) |
 
 ## Domain model
 
@@ -29,52 +30,76 @@ User 1──* PartnerAccess       (as patient)
 User 1──* PartnerAccess       (as partner, via PartnerID)
 User 1──* HealthLog           (subject of log)
 User 1──* HealthLog           (author via AuthorID)
-AppConfig *                   (key/value runtime flags)
+User 1──* Notification        (in-app)
+User 1──* PushSubscription    (Web Push endpoints)
+InviteCode / DeviceLinkCode   (8-digit codes: new account / extra device)
+Tag                           (catalog; HealthLog.Tags stores CSV keys)
+AppConfig *                   (key/value runtime flags, VAPID keys)
 ```
+
+App sessions are persisted in `app_sessions`; WebAuthn ceremonies, the code-attempt limiter and the session hot-cache are in-memory.
 
 ### Roles
 
 | Role | Capabilities |
 |------|----------------|
-| `patient` | Own logs, grant partners, multi-device passkeys |
+| `patient` | Own logs, grant partners, multi-device passkeys, export |
 | `partner` | View authorized patient timeline; write observations if `CanWrite` |
-| `admin` | `/api/admin/*`: toggles, revoke devices, activate/deactivate users |
+| `admin` | `/api/admin/*`: config, users, invites, tags, revoke passkeys |
 
-## API surface (v1)
+## API surface
+
+All routes live under `/api`. Everything except `auth/register|login/*`, `auth/logout`, `push/vapid-public-key`, `healthz` and `version` requires a session; `/api/admin/*` also requires the admin role.
 
 ### Auth
 
-- `POST /api/auth/register/begin`
-- `POST /api/auth/register/finish`
-- `POST /api/auth/login/begin`
-- `POST /api/auth/login/finish`
+- `POST /api/auth/register/begin`, `POST /api/auth/register/finish` — new account (invite), claim shell, or add device (device code)
+- `POST /api/auth/login/begin`, `POST /api/auth/login/finish`
 - `POST /api/auth/logout`
-- `GET  /api/auth/me`
+- `GET  /api/auth/me`, `PATCH /api/auth/profile`
+- `PATCH|DELETE /api/auth/devices/:credId` — rename / revoke a passkey
+- `GET|POST /api/auth/device-codes`, `DELETE /api/auth/device-codes/:id` — mint, list, revoke device-link codes
 
 ### Health logs
 
-- `POST /api/logs` — patient (or write-enabled partner) create
-- `GET  /api/logs` — list for self
-- `GET  /api/logs/summary?since=` — clinician aggregates
+- `POST /api/logs`, `GET /api/logs`
+- `PATCH|DELETE /api/logs/:id`
+- `GET  /api/logs/export?format=json|csv`
+- `GET  /api/logs/summary` — clinician aggregates (`since`, `since_last_visit=1`, `pack`)
+
+### Tags and condition packs
+
+- `GET /api/tags` — active tags for the signed-in user
+- `GET|PUT /api/packs` — available / enabled condition packs
+
+### Notifications and Web Push
+
+- `GET /api/notifications`, `GET /api/notifications/unread-count`, `POST /api/notifications/read-all`, `POST /api/notifications/:id/read`
+- `GET /api/push/vapid-public-key` (public), `GET /api/push/status`, `POST|DELETE /api/push/subscribe`
 
 ### Partner
 
 - `GET  /api/partner/patients` — patients this partner can see
-- `GET  /api/partner/patients/:id/logs`
+- `POST /api/partner/grant` — patient grants a partner access
+- `GET  /api/partner/patients/:id/logs`, `GET /api/partner/patients/:id/tags`
 - `POST /api/partner/patients/:id/observations`
 
 ### Admin
 
-- `GET/PUT /api/admin/config`
-- `GET     /api/admin/users`
-- `PATCH   /api/admin/users/:id` — active / force re-register
-- `DELETE  /api/admin/users/:id/credentials/:credId` — revoke device
+- `GET|PUT /api/admin/config` (secrets such as `VAPID_PRIVATE_KEY` are redacted)
+- `GET /api/admin/users`, `PATCH /api/admin/users/:id`, `DELETE /api/admin/users/:id/credentials/:credId`
+- `GET|POST /api/admin/invites`, `PATCH /api/admin/invites/:id`
+- `GET|POST /api/admin/tags`, `PATCH|DELETE /api/admin/tags/:id`, `POST /api/admin/tags/:id/move`, `POST /api/admin/tags/apply-recommended`
+
+### Ops
+
+- `GET /api/healthz`, `GET /api/version`
 
 ## Frontend modes
 
-1. **Patient** — pain slider 1–10, short notes, tags (`uc-flare`, `bp-high`, …)
+1. **Patient** — pain slider 1–10, short notes, tags from the enabled condition packs (`uc-flare`, `bp-high`, …)
 2. **Partner** — timeline + “Observations for Doctor”
-3. **Clinician** — filter since last appointment; averages and trends
+3. **Clinician** — since last visit / date filter and per-condition focus; averages, histogram and trends
 
 ## Config cache
 
