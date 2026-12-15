@@ -229,6 +229,53 @@ func (s *Store) DeleteUserSessions(userID string) {
 	}
 }
 
+// DeleteSessionsForCredential ends the user's sessions that were created with
+// the given (hex) passkey, so revoking a passkey really locks that device out.
+// Sessions with no recorded credential (created before it was tracked) cannot
+// be attributed, so they are ended too. The session identified by exceptToken
+// is kept unless it was itself created with the revoked credential.
+// Returns how many sessions were removed.
+func (s *Store) DeleteSessionsForCredential(userID, credHex, exceptToken string) int {
+	if userID == "" || credHex == "" {
+		return 0
+	}
+	match := func(credID string) bool { return credID == credHex || credID == "" }
+	removed := map[string]struct{}{}
+
+	s.mu.Lock()
+	for tok, as := range s.app {
+		if as.UserID != userID || !match(as.CredentialID) {
+			continue
+		}
+		if tok == exceptToken && as.CredentialID != credHex {
+			continue
+		}
+		delete(s.app, tok)
+		removed[tok] = struct{}{}
+	}
+	db := s.db
+	s.mu.Unlock()
+
+	if db != nil {
+		var rows []SessionRow
+		if err := db.Where("user_id = ?", userID).Find(&rows).Error; err != nil {
+			log.Printf("session: list user sessions failed: %v", err)
+			return len(removed)
+		}
+		for _, r := range rows {
+			if !match(r.CredentialID) || (r.Token == exceptToken && r.CredentialID != credHex) {
+				continue
+			}
+			if err := db.Where("token = ?", r.Token).Delete(&SessionRow{}).Error; err != nil {
+				log.Printf("session: delete session failed: %v", err)
+				continue
+			}
+			removed[r.Token] = struct{}{}
+		}
+	}
+	return len(removed)
+}
+
 func (s *Store) purgeExpired() {
 	s.mu.RLock()
 	db := s.db

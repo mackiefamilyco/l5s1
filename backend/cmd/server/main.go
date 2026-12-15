@@ -65,6 +65,7 @@ func main() {
 		SecureCookie:   os.Getenv("SECURE_COOKIE") == "true",
 		FrontendDir:    cfg.FrontendStatic,
 		AllowedOrigins: cfg.RPOrigins,
+		TrustedProxies: cfg.TrustedProxies,
 	})
 
 	addr := ":" + cfg.Port

@@ -38,7 +38,7 @@ test: ## Run Go tests on host
 
 run: ## Run API on host (uses ./data for SQLite — same passkeys as Docker if shared)
 	mkdir -p data
-	cd backend && DATA_DIR=../data DATABASE_DSN='file:../data/l5s1.db?cache=shared&mode=rwc' \
+	cd backend && DATA_DIR=../data DATABASE_DSN='file:../data/l5s1.db?mode=rwc' \
 		FRONTEND_DIR=../frontend WEBAUTHN_RP_ID=localhost \
 		WEBAUTHN_ORIGINS=http://localhost:8080 go run ./cmd/server
 

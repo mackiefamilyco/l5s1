@@ -823,6 +823,12 @@ func (h *AuthHandler) RevokeDevice(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "device not found"})
 		return
 	}
+	// End sessions created with this passkey (keep the caller's own session
+	// unless it was signed in with the revoked device).
+	if h.Store != nil {
+		current, _ := c.Cookie(h.CookieName)
+		h.Store.DeleteSessionsForCredential(userID, auth.EncodeCredentialIDHex(credID), current)
+	}
 	c.JSON(http.StatusOK, gin.H{"status": "revoked", "id": credHex})
 }
 

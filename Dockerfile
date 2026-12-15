@@ -64,7 +64,7 @@ LABEL org.opencontainers.image.title="L5S1 Health Registry" \
       org.opencontainers.image.source="https://github.com/mackiefamilyco/l5s1"
 
 ENV DATA_DIR=/data \
-    DATABASE_DSN="file:/data/l5s1.db?cache=shared&mode=rwc" \
+    DATABASE_DSN="file:/data/l5s1.db?mode=rwc" \
     FRONTEND_DIR=/app/frontend \
     PORT=8080 \
     WEBAUTHN_RP_ID=localhost \

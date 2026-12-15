@@ -95,7 +95,7 @@ Environment variables (see [`.env.example`](./.env.example) and [`deploy/lazyapp
 |----------|---------|---------|
 | `PORT` | `8080` | HTTP listen port |
 | `DATA_DIR` | `./data` (`/data` in the image) | SQLite + passkey storage — bind-mount it |
-| `DATABASE_DSN` | `file:<DATA_DIR>/l5s1.db?cache=shared&mode=rwc` | SQLite DSN |
+| `DATABASE_DSN` | `file:<DATA_DIR>/l5s1.db?mode=rwc` | SQLite DSN |
 | `FRONTEND_DIR` | `../frontend` (`/app/frontend` in the image) | Static SPA directory |
 | `WEBAUTHN_RP_ID` | `localhost` | Relying-party id; keep stable per environment |
 | `WEBAUTHN_ORIGINS` | `http://localhost:8080` | Comma-separated exact browser origins (also the CORS allowlist) |

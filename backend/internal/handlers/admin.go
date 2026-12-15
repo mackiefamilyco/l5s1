@@ -34,11 +34,13 @@ func (h *AdminHandler) GetConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"config": redactConfig(h.ConfigCache.All())})
 }
 
+const redactedPlaceholder = "[redacted]"
+
 func redactConfig(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m))
 	for k, v := range m {
 		if sensitiveConfigKey(k) {
-			out[k] = "[redacted]"
+			out[k] = redactedPlaceholder
 		} else {
 			out[k] = v
 		}
@@ -67,12 +69,16 @@ func (h *AdminHandler) PutConfig(c *gin.Context) {
 		if k == "" {
 			continue
 		}
+		// A redacted placeholder echoed back from GET must never overwrite the real secret.
+		if sensitiveConfigKey(k) && v == redactedPlaceholder {
+			continue
+		}
 		if err := h.ConfigCache.Set(k, v); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to set " + k})
 			return
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"config": h.ConfigCache.All()})
+	c.JSON(http.StatusOK, gin.H{"config": redactConfig(h.ConfigCache.All())})
 }
 
 // ListUsers returns a table-friendly user list with device counts.
@@ -286,6 +292,9 @@ func (h *AdminHandler) RevokeCredential(c *gin.Context) {
 	if res.RowsAffected == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "credential not found"})
 		return
+	}
+	if h.Store != nil {
+		h.Store.DeleteSessionsForCredential(userID, auth.EncodeCredentialIDHex(credID), "")
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "revoked", "credential_id": credHex})
 }
