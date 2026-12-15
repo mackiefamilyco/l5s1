@@ -62,6 +62,27 @@ Until DNS resolves, Traefik cannot issue certificates.
 
 The server logs a warning on every start while an admin account has no passkey.
 
+## Data directory, WAL files and backups
+
+- SQLite runs in WAL mode: `./data` holds `l5s1.db`, `l5s1.db-wal` and `l5s1.db-shm`. **Bind-mount the whole directory** (`./data:/data`), never only `l5s1.db`.
+- Do not `cp l5s1.db` while the container runs (it misses WAL contents). Use an atomic snapshot instead:
+  - signed in as admin, download `https://<host>/api/admin/backup` (`l5s1-backup-<UTC date>.db`), or
+  - or stop the stack (`docker compose down`) and copy the **entire** `./data` directory (db + `-wal` + `-shm`).
+- `make db-check DB=/path/to/copy.db` (read-only) reports orphan rows; run it against a **copy** of the live DB.
+
+## Trusted proxies
+
+`TRUSTED_PROXIES` (comma-separated IPs/CIDRs, default empty) lists the reverse proxies whose `X-Forwarded-For` the app believes. Empty uses the built-in default: loopback plus `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `::1` — covers Traefik on a Docker network. Requests from other peers can no longer spoof their IP to dodge the rate limiter. If Traefik reaches the app from a public/non-RFC1918 address, set this explicitly.
+
+## Upgrade notes for beta.36 deploy
+
+1. **Back up first.** Stop traffic or accept a brief window, then copy the whole `./data` directory (or download `/api/admin/backup` from the running beta.35). The new image also writes `data/l5s1.db.pre-beta36-<timestamp>.bak` automatically on first start of an existing database; keep it.
+2. `docker compose pull && docker compose up -d`. First start: journal mode switches to WAL (`l5s1.db-wal`/`-shm` appear), `cache=shared` is stripped from an existing `DATABASE_DSN` automatically, and a one-time migration restores `patient` role for users that the old "grant partner" flow had flipped to `partner` (only users with their own logs or who granted access; admins and unclear cases are left alone).
+3. Check `docker compose logs app` for `database: foreign_keys=ON` or, if orphan rows exist, `WARNING foreign key violation ...` and `foreign_keys=OFF` (nothing is deleted; run `make db-check` on a copy).
+4. Optionally add `TRUSTED_PROXIES=` to `.env` (compose passes it through; empty keeps the default).
+5. Passkeys are no longer purged at startup. Sessions end for a device whose passkey is revoked. Admin config responses redact secrets, including after `PUT`.
+6. Rollback: stop, restore the `.pre-beta36-*.bak` (or your copy) as `l5s1.db`, remove stale `l5s1.db-wal`/`-shm`, and run `v0.0.1-beta.35`.
+
 ## Secrets
 
 Never commit real `.env` (CrowdSec keys, etc.). Keep this template generic.

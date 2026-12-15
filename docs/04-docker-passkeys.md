@@ -64,7 +64,8 @@ WebAuthn binds credentials to a **Relying Party ID** and origin:
 make up          # build + run, data in ./data
 make logs
 make down        # stop; keeps ./data
-make data-backup # copy SQLite snapshot
+make data-backup # atomic SQLite snapshot (VACUUM INTO)
+make db-check DB=... # read-only foreign_key_check report
 make data-reset  # wipe passkeys (explicit YES)
 make dev         # mount ./frontend for UI edits
 ```
@@ -81,10 +82,14 @@ Avoid running host + Docker against the same SQLite file **at the same time**.
 
 ```bash
 make data-backup
-# copy data/backups/*.db or entire data/ folder
+# data/backups/l5s1-<timestamp>.db (0600) — consistent even while the app runs
 ```
 
-Restore: stop app, replace `data/l5s1.db`, start again. Passkeys work if the browser still has the private key material (platform authenticator) **and** RPID/origin still match.
+SQLite runs in WAL mode, so `data/` also holds `l5s1.db-wal` and `l5s1.db-shm`. Bind-mount the **whole** `data/` directory (never only `l5s1.db`) and do not copy `l5s1.db` alone while the app runs; use `make data-backup` (`go run ./cmd/dbbackup`, no `sqlite3` needed) or the admin download `GET /api/admin/backup`. Before one-time migrations touch an existing DB the server writes `l5s1.db.pre-beta36-<timestamp>.bak`.
+
+Orphan rows: at startup `PRAGMA foreign_key_check` runs after migrating with foreign keys off. No violations → `foreign_keys=ON` for runtime. Violations → a WARNING per table/parent with counts (never row content), nothing is deleted and enforcement stays off. `make db-check DB=copy.db` prints the same report read-only.
+
+Restore: stop app, replace `data/l5s1.db` (and remove old `l5s1.db-wal`/`-shm`), start again. Passkeys work if the browser still has the private key material (platform authenticator) **and** RPID/origin still match.
 
 ## Hosted / lab deploy
 

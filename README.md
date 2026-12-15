@@ -107,7 +107,19 @@ Environment variables (see [`.env.example`](./.env.example) and [`deploy/lazyapp
 | `SEED_DEMO_ACCOUNTS` | `false` | Seed demo accounts (local dev only) |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | generated on first start, stored in SQLite | Web Push keys |
 | `VAPID_SUBJECT` | `https://l5s1.com` | Web Push contact (`https://` URL or `mailto:`) |
+| `TRUSTED_PROXIES` | empty = loopback + `10/8`, `172.16/12`, `192.168/16`, `::1` | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is trusted (rate limits use the real client IP). Set to your proxy's network if it is not in a private range |
 | `GIN_MODE` | `release` in the image | Gin mode |
+
+## Data, backups and SQLite files
+
+SQLite runs in **WAL** mode (`busy_timeout=5000`, `synchronous=NORMAL`), so next to `l5s1.db` you will see `l5s1.db-wal` and `l5s1.db-shm`. They are part of the live database: always bind-mount the **whole** `./data` directory (never just `l5s1.db`), and do not copy `l5s1.db` alone while the app runs. Use the backup tooling instead:
+
+```bash
+make data-backup            # atomic VACUUM INTO snapshot -> data/backups/ (0600, no sqlite3 needed)
+make db-check DB=path.db    # read-only foreign_key_check report (use a COPY of live data)
+```
+
+Admins can also download a snapshot from a signed-in browser session: `GET /api/admin/backup` (`l5s1-backup-<UTC date>.db`, throttled, `no-store`). Before the first start of a release that carries one-time data migrations, the server writes `l5s1.db.pre-beta36-<timestamp>.bak` next to the database (never deleted automatically). Foreign keys are enforced only when `PRAGMA foreign_key_check` finds no orphan rows; otherwise startup logs a WARNING (table/parent/count, no content), deletes nothing and keeps enforcement off. See [`docs/04-docker-passkeys.md`](./docs/04-docker-passkeys.md).
 
 ## Local development
 

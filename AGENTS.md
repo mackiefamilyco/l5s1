@@ -113,7 +113,10 @@ docker compose pull && docker compose up -d
 ## Data / safety
 
 - Never commit `./data` or `*.db`
-- `make data-backup` / `make data-reset` (reset requires typing `YES`)
+- `make data-backup` (atomic `VACUUM INTO` via `cmd/dbbackup`, WAL-safe) / `make data-reset` (reset requires typing `YES`) / `make db-check DB=<copy>` (read-only foreign_key_check)
+- SQLite is WAL: `l5s1.db-wal` / `-shm` sit beside the DB — bind-mount all of `./data`, never copy `l5s1.db` alone while running
+- Any data migration: backup first (`backupBeforeMigrations`), idempotent, recorded in `migration_state`, tested against a legacy fixture twice (see `internal/database/sqlite_test.go`)
+- Passkeys are never deleted at startup. `TRUSTED_PROXIES` controls which peers may set `X-Forwarded-For`
 - Seeded shells (admin, demo users) may exist without passkeys. `ALLOW_SIGNUPS` (default **off**) gates claiming them via Create account; demo seeding needs `SEED_DEMO_ACCOUNTS=true` (dev only). Hosted bootstrap: enable `ALLOW_SIGNUPS` briefly to bind the admin passkey, then disable — see `deploy/lazyapp/README.md`
 
 ## Layout (short)

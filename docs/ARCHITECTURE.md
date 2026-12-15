@@ -44,7 +44,7 @@ App sessions are persisted in `app_sessions`; WebAuthn ceremonies, the code-atte
 | Role | Capabilities |
 |------|----------------|
 | `patient` | Own logs, grant partners, multi-device passkeys, export |
-| `partner` | View authorized patient timeline; write observations if `CanWrite` |
+| `partner` | Same as patient for own data; also views/writes (if `CanWrite`) timelines of people who granted access |
 | `admin` | `/api/admin/*`: config, users, invites, tags, revoke passkeys |
 
 ## API surface
@@ -80,13 +80,15 @@ All routes live under `/api`. Everything except `auth/register|login/*`, `auth/l
 ### Partner
 
 - `GET  /api/partner/patients` — patients this partner can see
-- `POST /api/partner/grant` — patient grants a partner access
+- `POST /api/partner/grant` — any signed-in user shares their OWN logs with another account (grantor's role is never changed; two users can each grant the other)
+- `GET  /api/partner/granted`, `DELETE /api/partner/grant/:partnerId` — list / revoke who I shared with
 - `GET  /api/partner/patients/:id/logs`, `GET /api/partner/patients/:id/tags`
 - `POST /api/partner/patients/:id/observations`
 
 ### Admin
 
-- `GET|PUT /api/admin/config` (secrets such as `VAPID_PRIVATE_KEY` are redacted)
+- `GET|PUT /api/admin/config` (secrets such as `VAPID_PRIVATE_KEY` are redacted in both responses; sending `[redacted]` back never overwrites a secret)
+- `GET /api/admin/backup` — admin-only SQLite snapshot download (VACUUM INTO, throttled, same-origin only)
 - `GET /api/admin/users`, `PATCH /api/admin/users/:id`, `DELETE /api/admin/users/:id/credentials/:credId`
 - `GET|POST /api/admin/invites`, `PATCH /api/admin/invites/:id`
 - `GET|POST /api/admin/tags`, `PATCH|DELETE /api/admin/tags/:id`, `POST /api/admin/tags/:id/move`, `POST /api/admin/tags/apply-recommended`

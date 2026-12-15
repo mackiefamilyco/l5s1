@@ -32,7 +32,25 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 - `AGENTS.md`: SQLite-only, Dependabot note. `docs/05-security-scan.md`: refreshed versions, staticcheck row.
 - Landing README (`README.main.md`, mirrored on `main`) now shows `v0.0.1-beta.36` and the `mackiefamilyco` image path.
 - Removed unused `appAlert` dialog helper and the unreferenced `pair` test type; `.env.example` uses `SEED_ADMIN_USERNAME`.
-- No schema, storage, or auth changes; existing SQLite data, users and passkeys are untouched.
+
+### Fixed (data safety, backend)
+- **Passkeys are no longer deleted at startup.** The old boot sweep removed credentials with `sign_count=0` and `backup_eligible` false/NULL, which also matches legitimate device-bound passkeys and hardware keys. The sweep is removed outright (it was a one-time cleanup of a long-gone bug); nothing deletes credentials at boot. Tests prove such credentials survive repeated `Connect()`.
+- **Partner sharing keeps roles.** `POST /api/partner/grant` no longer flips the grantee to `partner`, and any signed-in user may grant access to their own logs, so two users can each be patient and observer of the other. Self-grants are refused. New `GET /api/partner/granted` and `DELETE /api/partner/grant/:partnerId` list/revoke grants. One-time migration `beta36-restore-patient-roles` (recorded in the new `migration_state` table) restores `patient` for `partner`-role users who own self-authored logs or who are the patient side of a grant; admins and users without such evidence are untouched, and all access checks are role-agnostic anyway.
+
+### Security (backend)
+- `PUT /api/admin/config` now redacts secrets like `GET` does, and echoing `[redacted]` back never overwrites the stored secret.
+- Revoking a passkey (own device or admin) ends the user's sessions created with that credential (plus sessions with no recorded credential); the caller's own session survives unless it used the revoked passkey.
+- New `TRUSTED_PROXIES` (default loopback + private ranges) sets Gin's trusted proxies, so spoofed `X-Forwarded-For` from the internet can't dodge rate limits.
+- Web Push is sent asynchronously (bounded, panic-safe) with a 10 s HTTP timeout; saving a log/observation never waits on push. Notification/push previews are truncated by runes, never splitting UTF-8.
+- New admin-only `GET /api/admin/backup` streams a `VACUUM INTO` snapshot (`l5s1-backup-<UTC date>.db`, `no-store`, same-origin only, throttled, temp copy 0600 and removed).
+
+### SQLite
+- Pragmas on every pooled connection: `journal_mode=WAL`, `busy_timeout=5000`, `synchronous=NORMAL`. `cache=shared` is stripped from file DSNs (the default DSN no longer includes it). Docs describe the `-wal`/`-shm` sidecars.
+- `foreign_keys=ON` only when `PRAGMA foreign_key_check` is clean after migrating with enforcement off; orphan rows log a WARNING (table/parent/count) and keep it off, deleting nothing. New read-only `make db-check DB=<path>` (`cmd/dbcheck`).
+- `make data-backup` now uses `VACUUM INTO` (`cmd/dbbackup`, no sqlite3 required). Existing databases get `l5s1.db.pre-beta36-<timestamp>.bak` before the first run of this release's one-time migration.
+
+### Upgrade notes for beta.36 deploy
+See `deploy/lazyapp/README.md` ("Upgrade notes for beta.36 deploy"): back up `./data` (whole directory), pull and start, check the foreign-key log line, optionally set `TRUSTED_PROXIES`; rollback = restore the `.pre-beta36-*.bak` and run beta.35.
 
 ### Images
 ```bash
