@@ -1,5 +1,11 @@
 import { api } from "./api.js";
-import { calendarDateInput, formatCalendarDate, localDateInput } from "./helpers.js";
+import { appShareText } from "./dialog.js";
+import {
+  buildShareSummaryText,
+  calendarDateInput,
+  formatCalendarDate,
+  localDateInput,
+} from "./helpers.js";
 import {
   ensureTagCatalog,
   formatWhen,
@@ -278,15 +284,15 @@ function emptyCoachHTML({ kind, packLabel, packFilter }) {
   const focus = packLabel || packFilter;
   if (focus) {
     const what = kind === "observations" ? "partner notes" : "check-ins";
-    return `<li class="empty-state clin-empty-coach" style="border:none;background:transparent">
+    return `<li class="empty-state empty-state--plain clin-empty-coach">
       <p>No ${what} with <strong>${escapeHtml(focus)}</strong> tags in this period.</p>
       <p class="muted">Try <strong>All conditions</strong>, or tag entries with this pack on Home / Partner so they show up in a focused visit.</p>
     </li>`;
   }
   if (kind === "observations") {
-    return `<li class="empty-state" style="border:none;background:transparent">No partner observations in this period.</li>`;
+    return `<li class="empty-state empty-state--plain">No partner observations in this period.</li>`;
   }
-  return `<li class="empty-state" style="border:none;background:transparent">No patient entries in this period.</li>`;
+  return `<li class="empty-state empty-state--plain">No patient entries in this period.</li>`;
 }
 
 function renderGroupedTagCounts(groups, fallbackCounts) {
@@ -342,38 +348,8 @@ async function saveLastVisit() {
 async function shareSummary() {
   const data = lastSummary;
   if (!data) return;
-  const since = data.since
-    ? data.since_source === "last_visit"
-      ? formatCalendarDate(data.since)
-      : new Date(data.since).toLocaleDateString()
-    : "—";
-  const until = data.until ? new Date(data.until).toLocaleDateString() : "—";
   const name = data.patient_name || "Patient";
-  const focus = data.pack_filter_label ? `Focus: ${data.pack_filter_label}` : "Focus: All conditions";
-  const lines = [
-    `L5S1 visit summary — ${name}`,
-    `Period: ${since} – ${until}`,
-    focus,
-    `Entries: ${data.count ?? 0} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.count ? data.min_pain : "—"}–${data.count ? data.max_pain : "—"}`,
-    `Partner notes: ${data.observation_count ?? 0}`,
-  ];
-  const groups = data.tag_groups || [];
-  if (groups.length) {
-    lines.push("Tags:");
-    for (const g of groups) {
-      const bits = (g.tags || []).map((t) => `${labelForTag(t.key)} (${t.count})`).join(", ");
-      if (bits) lines.push(`  ${g.label}: ${bits}`);
-    }
-  }
-  const obs = (data.observations || []).slice(0, 8);
-  if (obs.length) {
-    lines.push("Partner notes:");
-    for (const o of obs) {
-      const when = o.created_at ? new Date(o.created_at).toLocaleDateString() : "";
-      lines.push(`  · ${when} ${o.author_name || ""}: ${(o.short_notes || "").trim()}`);
-    }
-  }
-  const text = lines.join("\n");
+  const text = buildShareSummaryText(data, labelForTag);
   try {
     if (navigator.share) {
       await navigator.share({ title: `L5S1 summary — ${name}`, text });
@@ -383,15 +359,26 @@ async function shareSummary() {
     /* user cancelled or failed — fall through to clipboard */
   }
   try {
-    await navigator.clipboard.writeText(text);
-    const st = document.getElementById("clin-visit-status");
-    if (st) {
-      st.classList.remove("error");
-      st.textContent = "Summary copied to clipboard";
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      const st = document.getElementById("clin-visit-status");
+      if (st) {
+        st.classList.remove("error");
+        st.textContent = "Summary copied to clipboard";
+      }
+      return;
     }
   } catch {
-    window.prompt("Copy summary:", text);
+    /* clipboard unavailable — open in-app dialog */
   }
+  await appShareText({
+    title: "Share summary",
+    message: "Select or copy the visit summary below.",
+    label: "Visit summary",
+    text,
+    copyLabel: "Copy",
+    closeLabel: "Close",
+  });
 }
 
 function painBand(level) {
@@ -407,11 +394,15 @@ function renderPainHistogram(hist) {
   for (let i = 1; i <= 10; i++) {
     const n = hist[i] || 0;
     const pct = Math.round((n / max) * 100);
+    const barH = n > 0 ? Math.max(4, pct) : 2;
+    const y = 100 - barH;
     const band = painBand(i);
     bars.push(`
       <div class="hist-col" title="Pain ${i}: ${n} entries">
         <div class="hist-bar-wrap">
-          <div class="hist-bar hist-bar--${band}" style="height:${pct}%"></div>
+          <svg class="hist-bar-svg" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true">
+            <rect class="hist-bar-rect hist-bar-rect--${band}" x="0" y="${y}" width="10" height="${barH}" rx="2" />
+          </svg>
         </div>
         <span class="hist-label">${i}</span>
         <span class="hist-count">${n || ""}</span>

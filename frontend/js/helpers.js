@@ -84,3 +84,51 @@ export function autoOpenPatientId(patients) {
 export function canWriteObservation(link) {
   return Boolean(link && link.can_write);
 }
+
+/**
+ * Format plain-text visit summary for Share / Copy, including ALL observations
+ * in the selected period (no truncation).
+ */
+export function buildShareSummaryText(data, labelForTag = (k) => k, locale) {
+  if (!data) return "";
+  const formatDate = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString(locale);
+  };
+  const since = data.since
+    ? data.since_source === "last_visit"
+      ? formatCalendarDate(data.since, locale)
+      : formatDate(data.since)
+    : "—";
+  const until = data.until ? formatDate(data.until) : "—";
+  const name = data.patient_name || "Patient";
+  const focus = data.pack_filter_label
+    ? `Focus: ${data.pack_filter_label}`
+    : "Focus: All conditions";
+  const lines = [
+    `L5S1 visit summary — ${name}`,
+    `Period: ${since} – ${until}`,
+    focus,
+    `Entries: ${data.count ?? 0} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.count ? data.min_pain : "—"}–${data.count ? data.max_pain : "—"}`,
+    `Partner notes: ${data.observation_count ?? 0}`,
+  ];
+  const groups = data.tag_groups || [];
+  if (groups.length) {
+    lines.push("Tags:");
+    for (const g of groups) {
+      const bits = (g.tags || [])
+        .map((t) => `${labelForTag(t.key)} (${t.count})`)
+        .join(", ");
+      if (bits) lines.push(`  ${g.label}: ${bits}`);
+    }
+  }
+  const obs = data.observations || [];
+  if (obs.length) {
+    lines.push("Partner notes:");
+    for (const o of obs) {
+      const when = o.created_at ? formatDate(o.created_at) : "";
+      lines.push(`  · ${when} ${o.author_name || ""}: ${(o.short_notes || "").trim()}`);
+    }
+  }
+  return lines.join("\n");
+}

@@ -424,3 +424,59 @@ button.primary {
     scroll-behavior: auto !important;
   }
 }
+
+/* ——— Share dialog textarea & SVG histogram bars ——— */
+.app-dialog-panel.is-wide {
+  width: min(100%, 440px);
+}
+
+.app-dialog-textarea {
+  width: 100%;
+  margin: 0;
+  min-height: 11rem;
+  max-height: 45vh;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+
+.app-dialog-textarea[hidden],
+.app-dialog-status[hidden] {
+  display: none !important;
+}
+
+.app-dialog-status {
+  margin: 0 0 0.75rem;
+}
+
+.hist-bar-svg {
+  width: 70%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.hist-bar-rect {
+  fill: var(--primary);
+}
+
+.hist-bar-rect--low {
+  fill: var(--pain-low);
+}
+
+.hist-bar-rect--mid {
+  fill: var(--pain-mid);
+}
+
+.hist-bar-rect--high {
+  fill: var(--pain-high);
+}
+
+@media print {
+  .hist-bar-rect {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   autoOpenPatientId,
+  buildShareSummaryText,
   calendarDateInput,
   canWriteObservation,
   catalogSignature,
@@ -88,4 +89,37 @@ test("partner helpers", () => {
   assert.equal(canWriteObservation({ can_write: true }), true);
   assert.equal(canWriteObservation({ can_write: false }), false);
   assert.equal(canWriteObservation(null), false);
+});
+
+test("buildShareSummaryText includes all period observations beyond 8", () => {
+  const observations = Array.from({ length: 12 }, (_, i) => ({
+    created_at: `2026-12-${String(i + 1).padStart(2, "0")}T12:00:00Z`,
+    author_name: "Jessica",
+    short_notes: `Note number ${i + 1}`,
+  }));
+  const text = buildShareSummaryText(
+    {
+      patient_name: "Tom",
+      since: "2026-12-01T00:00:00Z",
+      since_source: "last_visit",
+      until: "2026-12-15T00:00:00Z",
+      pack_filter_label: "Stenosis / spine",
+      count: 15,
+      avg_pain: 4.5,
+      min_pain: 2,
+      max_pain: 8,
+      observation_count: 12,
+      tag_groups: [{ label: "General", tags: [{ key: "left", count: 5 }] }],
+      observations,
+    },
+    (k) => (k === "left" ? "Left" : k),
+    "en-US",
+  );
+  assert.match(text, /L5S1 visit summary — Tom/);
+  assert.match(text, /Focus: Stenosis \/ spine/);
+  assert.match(text, /General: Left \(5\)/);
+  assert.match(text, /Note number 1\b/);
+  assert.match(text, /Note number 9\b/);
+  assert.match(text, /Note number 12\b/);
+  assert.equal(buildShareSummaryText(null), "");
 });
