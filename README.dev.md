@@ -30,11 +30,11 @@ L5S1 is a **passwordless progressive web app** for personal multi-condition symp
 
 ### Product surface
 
-- **Patient** — pain 1–10, notes, curated tags (filtered by the condition packs you enable; groups other than General are collapsible and show a selected count); the selection survives tab switches and is cleared only after a save; Recent entries have visible Edit / Delete buttons (delete always asks to confirm; swipe is an optional shortcut); export your logs as CSV (with `author_name`, readable `tag_labels`, and spreadsheet formula neutralization) or JSON  
+- **Patient** — pain 1–10, notes, curated tags (filtered by the condition packs you enable; groups other than General are collapsible and show a selected count); the selection survives tab switches and is cleared only after a save; Recent entries have visible Edit / Delete buttons (delete always asks to confirm; swipe is an optional shortcut); Auto / Light / Dark theme preference in Profile; export your logs as CSV (with `author_name`, readable `tag_labels`, and spreadsheet formula neutralization) or JSON  
 - **Partner** — observation access granted by the patient (roles never change); the tab opens straight to the timeline when one person is linked and refreshes on every visit or push tap; read-only links hide the observation form; "Share my log" lists who can see your log with a Revoke button  
-- **Clinician summary** — averages, pain histogram, tag frequency, timeline; optional "since last visit" and per-condition focus  
-- **Notifications** — in-app notifications between patient and partner, plus optional Web Push (VAPID) with per-device subscription status  
-- **Admin** — invite codes, user lock/roles/email (with last-active-admin safety rails), `ALLOW_SIGNUPS` toggle, passkey revoke, tag catalog (default vs custom, optional pack assignment via `pack_key`), "Download database backup" (contains all data: store it securely)
+- **Clinician summary** — averages, pain histogram, tag frequency, timeline; optional "since last visit" and per-condition focus; exam-room print layout and in-app share/copy dialog including all period observations  
+- **Notifications** — in-app notifications between patient and partner, plus optional Web Push (VAPID) with per-device subscription status (`This device: on/off, N devices total`)  
+- **Admin** — Instance card (`ALLOW_SIGNUPS` switch with safety warning + "Download database backup"), invite codes, user lock/role selector/email (with last-active-admin safety rails), passkey revoke, tag catalog (default vs custom, optional pack assignment via `pack_key`)
 
 ## Container images (GHCR)
 

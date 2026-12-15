@@ -54,8 +54,10 @@ Image tags published on beta cut: `v0.0.1-beta.N`, `latest`, `dev` (alias of new
 
 ## Frontend notes
 
-- Any new file under `frontend/js/` must be added to the `PRECACHE` list in `frontend/sw.js`, and the `CACHE` name bumped whenever served files change (currently `l5s1-v30-beta36`).
-- Keep DOM-free logic in `helpers.js` / `tag-groups.js` so it can be tested with `node --test`.
+- Any new file under `frontend/js/` or `frontend/css/` must be added to the `PRECACHE` list in `frontend/sw.js`, and the `CACHE` name bumped whenever served files change (currently `l5s1-v32-beta36-polish`).
+- Keep DOM-free logic in `helpers.js` / `tag-groups.js` / `theme.js` / `a11y.js` so it can be tested with `node --test`.
+- Theme preference (`l5s1-theme`: `auto` | `light` | `dark`) is applied pre-paint by external `/js/theme-init.js` (no inline `<script>` or inline `style=` attributes to stay CSP-clean); dark/a11y overrides live in `frontend/css/polish.css`.
+- Sign-in defaults to discoverable passkey auth (`/api/auth/login/discoverable/{begin,finish}`) with username fallback prefilled from `localStorage` (`l5s1-last-username`, username only, never tokens).
 - `users.enabled_packs`: empty = never set (default stenosis), `none` = explicitly no optional packs. Use `packs.ResolveEnabled` / `packs.StorageValue`, never compare to `""` in handlers.
 - `tags.pack_key`: nullable optional pack key for custom tags (`NULL` = unassigned / "More"); migrated via `beta36-tags-pack-key` in `migration_state`.
 - `last_visit_at` is a calendar date (UTC midnight): format with UTC fields (`calendarDateInput`).

@@ -100,14 +100,18 @@ All routes live under `/api`. Everything except `auth/register|login/*`, `auth/l
 
 ## Frontend modes
 
-1. **Patient** — pain slider 1–10, short notes, tags from the enabled condition packs (`uc-flare`, `bp-high`, …). Non-General groups are collapsible. The tag selection, group open/closed state and counts persist across tab switches (chips are re-drawn only when the catalog changed); selection clears after a successful save or sign-out. Save buttons are disabled while a request is in flight. Recent entries show Edit / Delete buttons (delete always confirms; swipe is a shortcut).
-2. **Partner** — timeline + “Observations for Doctor”. Opens directly to the timeline when one person is linked; reloads on every tab switch; the composer is hidden for `can_write=false` links; a "Share my log" disclosure lists `GET /api/partner/granted` with Revoke (`DELETE /api/partner/grant/:partnerId`).
-3. **Clinician** — since last visit / date filter and per-condition focus; averages, histogram and trends. `last_visit_at` is a calendar date stored as `YYYY-MM-DDT00:00:00Z` and displayed with UTC fields, so it never shifts a day in US time zones.
-4. **Admin** — users, invites, tags, and a "Download database backup" button (`GET /api/admin/backup`, blob download).
+1. **Auth** — leads with one-tap discoverable passkey sign-in (`POST /api/auth/login/discoverable/{begin,finish}`) with a **Use my username instead** fallback prefilled from the last signed-in username (`localStorage` `l5s1-last-username`, username only), plus Create account (invite) and Add device (device-link code).
+2. **Patient** — pain slider 1–10, short notes, tags from the enabled condition packs (`uc-flare`, `bp-high`, …). Non-General groups are collapsible. The tag selection, group open/closed state and counts persist across tab switches (chips are re-drawn only when the catalog changed); selection clears after a successful save or sign-out. Save buttons are disabled while a request is in flight. Recent entries show Edit / Delete buttons (delete always confirms; swipe is a shortcut).
+3. **Partner** — timeline + “Observations for Doctor”. Opens directly to the timeline when one person is linked; reloads on every tab switch; the composer is hidden for `can_write=false` links; a "Share my log" disclosure lists `GET /api/partner/granted` with Revoke (`DELETE /api/partner/grant/:partnerId`).
+4. **Clinician** — since last visit / date filter and per-condition focus; averages, SVG pain histogram, tag frequency, and timeline. `last_visit_at` is a calendar date stored as `YYYY-MM-DDT00:00:00Z` and displayed with UTC fields, so it never shifts a day in US time zones. Print pagination keeps individual `.entry-card` items together while allowing long timelines to flow across pages; Share/Copy includes all period observations and falls back to an in-app read-only textarea dialog (`appShareText`).
+5. **Profile** — display name/email, Appearance theme override (**Auto / Light / Dark**, persisted in `l5s1-theme` and applied pre-paint by `/js/theme-init.js`), condition tag packs, JSON/CSV export (`author_name` + `tag_labels`), per-device Web Push status (`POST /api/push/status`), passkeys, and device-link codes.
+6. **Admin** — top **Instance** card (`ALLOW_SIGNUPS` switch wired to `GET/PUT /api/admin/config` + database backup download), WAI-ARIA keyboard-navigable tabs for Users (single confirmed role `<select>` with server safety rails), Invites, and Tags (custom tag `pack_key` selector; system tag pack shown read-only).
 
-### Deep links
+### Accessibility, theming, and deep links
 
-Push payload URLs carry `?mode=patient|partner|clinician`. On startup `app.js` reads and strips the query (`history.replaceState`); when the app is already open, `sw.js` `notificationclick` posts `{type:"l5s1-open", url}` to the page. Unknown values are ignored. Pure helpers live in `frontend/js/helpers.js` (unit-tested in `frontend/tests/`).
+- **Theme & contrast:** `frontend/css/polish.css` defines the dark palette via CSS custom properties, keeps muted text >= 4.5:1 in both themes, uses system font stacks (no external Google Fonts), enforces 44px minimum mobile touch targets, and honours `prefers-reduced-motion`.
+- **Keyboard & ARIA:** `frontend/js/a11y.js` provides dialog focus traps (`#app-dialog`, `#entry-edit-sheet`), `Escape` dismiss, opener focus restoration, and roving-tabindex navigation (`ArrowLeft`/`ArrowRight`/`Home`/`End`) for tablists. Notification items are native `<button>` elements.
+- **Deep links:** Push payload URLs carry `?mode=patient|partner|clinician`. On startup `app.js` reads and strips the query (`history.replaceState`); when the app is already open, `sw.js` `notificationclick` posts `{type:"l5s1-open", url}` to the page. Unknown values are ignored. Pure helpers live in `frontend/js/helpers.js`, `frontend/js/tag-groups.js`, `frontend/js/theme.js`, and `frontend/js/a11y.js` (unit-tested in `frontend/tests/`).
 
 ## Config cache
 
