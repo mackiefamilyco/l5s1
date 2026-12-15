@@ -1,6 +1,12 @@
 import { api } from "./api.js";
 import { appConfirm } from "./dialog.js";
-import { catalogSignature, runExclusive } from "./helpers.js";
+import {
+  catalogSignature,
+  isValidPainSelection,
+  painBand,
+  painReadoutText,
+  runExclusive,
+} from "./helpers.js";
 import { countSelected, headerText, isCollapsible, startsExpanded } from "./tag-groups.js";
 import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags.js";
 
@@ -13,31 +19,88 @@ let loadSeq = 0;
 const saveState = { busy: false };
 const editSaveState = { busy: false };
 const deleting = new Set();
+let mainPainPicker = null;
+let editPainPicker = null;
 
 const SWIPE_THRESHOLD = 72;
 const SWIPE_MAX = 96;
 
-function painLevelAttr(n) {
-  if (n <= 3) return "low";
-  if (n <= 6) return "mid";
-  return "high";
-}
+/**
+ * Wire a pain tap-grid radiogroup container (buttons with data-pain="0".."10").
+ * Supports pointer clicks and keyboard arrow/Home/End navigation.
+ */
+export function createPainPicker(container, readout) {
+  let selected = null;
 
-function syncPainUI(slider, painValue) {
-  if (!slider || !painValue) return;
-  const n = Number(slider.value);
-  painValue.textContent = String(n);
-  painValue.dataset.level = painLevelAttr(n);
-  slider.setAttribute("aria-valuenow", String(n));
+  function render() {
+    if (!container) return;
+    container.querySelectorAll("button[data-pain]").forEach((btn) => {
+      const val = Number(btn.dataset.pain);
+      const isOn = selected !== null && val === selected;
+      btn.setAttribute("aria-checked", isOn ? "true" : "false");
+      btn.classList.toggle("selected", isOn);
+    });
+    if (readout) {
+      readout.textContent = painReadoutText(selected);
+      readout.dataset.level = selected === null ? "none" : painBand(selected);
+    }
+  }
+
+  function setValue(next) {
+    if (next === null || next === undefined || next === "") {
+      selected = null;
+    } else {
+      const n = Number(next);
+      selected = isValidPainSelection(n) ? n : null;
+    }
+    render();
+  }
+
+  function getValue() {
+    return selected;
+  }
+
+  if (container && !container.dataset.painWired) {
+    container.dataset.painWired = "1";
+    container.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-pain]");
+      if (!btn || !container.contains(btn)) return;
+      setValue(Number(btn.dataset.pain));
+    });
+    container.addEventListener("keydown", (e) => {
+      const btn = e.target.closest("button[data-pain]");
+      if (!btn || !container.contains(btn)) return;
+      const buttons = [...container.querySelectorAll("button[data-pain]")];
+      const idx = buttons.indexOf(btn);
+      if (idx === -1) return;
+      let nextIdx = -1;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        nextIdx = (idx + 1) % buttons.length;
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        nextIdx = (idx - 1 + buttons.length) % buttons.length;
+      } else if (e.key === "Home") {
+        nextIdx = 0;
+      } else if (e.key === "End") {
+        nextIdx = buttons.length - 1;
+      } else {
+        return;
+      }
+      e.preventDefault();
+      const target = buttons[nextIdx];
+      target.focus();
+      setValue(Number(target.dataset.pain));
+    });
+  }
+
+  render();
+  return { getValue, setValue };
 }
 
 export function initPatient() {
-  const slider = document.getElementById("pain-slider");
-  const painValue = document.getElementById("pain-value");
-  syncPainUI(slider, painValue);
-  slider?.addEventListener("input", () => {
-    syncPainUI(slider, painValue);
-  });
+  mainPainPicker = createPainPicker(
+    document.getElementById("pain-picker"),
+    document.getElementById("pain-value")
+  );
 
   document.getElementById("tag-picker")?.addEventListener("click", (e) => {
     if (e.target.closest("[data-open-packs]")) {
@@ -109,6 +172,7 @@ function pruneSelection(data) {
 /** Explicit reset (sign-out): forget the in-progress entry. */
 export function resetPatientForm() {
   selectedTags.clear();
+  mainPainPicker?.setValue(null);
   renderedSig = "";
   loadSeq++;
   const picker = document.getElementById("tag-picker");
@@ -223,6 +287,12 @@ function tagChipButton(key, label, isSelected) {
 async function saveLog() {
   const btn = document.getElementById("btn-save-log");
   const status = document.getElementById("log-status");
+  const painLevel = mainPainPicker ? mainPainPicker.getValue() : null;
+  if (!isValidPainSelection(painLevel)) {
+    status.textContent = "Choose a pain level (1–10) or \"No pain / not about pain\" first.";
+    status.classList.add("error");
+    return;
+  }
   await runExclusive(saveState, async () => {
     const idleLabel = btn ? btn.textContent : "";
     if (btn) {
@@ -235,12 +305,13 @@ async function saveLog() {
       await api("/api/logs", {
         method: "POST",
         body: {
-          pain_level: Number(document.getElementById("pain-slider").value),
+          pain_level: painLevel,
           short_notes: document.getElementById("log-notes").value,
           tags: [...selectedTags].join(","),
         },
       });
       status.textContent = "Saved";
+      mainPainPicker?.setValue(null);
       document.getElementById("log-notes").value = "";
       selectedTags.clear();
       document.querySelectorAll("#tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
@@ -267,18 +338,18 @@ export async function refreshLogs() {
     const data = await api("/api/logs?limit=30");
     const logs = data.logs || [];
     if (!logs.length) {
-      list.innerHTML = `<li class="empty-state" style="border:none;background:transparent">No entries yet — save your first check-in above.</li>`;
+      list.innerHTML = `<li class="empty-state">No entries yet — save your first check-in above.</li>`;
       return;
     }
     list.innerHTML = logs.map((l) => renderEntryCard(l)).join("");
   } catch {
-    list.innerHTML = `<li class="empty-state" style="border:none">Could not load entries</li>`;
+    list.innerHTML = `<li class="empty-state">Could not load entries</li>`;
   }
 }
 
 export function renderEntryCard(l) {
   const pain = Number(l.pain_level) || 0;
-  const band = painLevelAttr(pain);
+  const band = painBand(pain);
   const notes = (l.short_notes || "").trim();
   const id = l.id;
   const swipable = !l.is_observation;
@@ -512,7 +583,7 @@ async function doConfirmDelete(row, id) {
       row.remove();
       const list = document.getElementById("log-list");
       if (list && !list.querySelector(".entry-swipe, .entry-card")) {
-        list.innerHTML = `<li class="empty-state" style="border:none;background:transparent">No entries yet — save your first check-in above.</li>`;
+        list.innerHTML = `<li class="empty-state">No entries yet — save your first check-in above.</li>`;
       }
     }, 200);
     openSwipeEl = null;
@@ -533,10 +604,10 @@ function wireEditSheet() {
   if (!sheet || sheet.dataset.wired) return;
   sheet.dataset.wired = "1";
 
-  const editSlider = document.getElementById("edit-pain-slider");
-  const editPain = document.getElementById("edit-pain-value");
-  syncPainUI(editSlider, editPain);
-  editSlider?.addEventListener("input", () => syncPainUI(editSlider, editPain));
+  editPainPicker = createPainPicker(
+    document.getElementById("edit-pain-picker"),
+    document.getElementById("edit-pain-value")
+  );
 
   document.getElementById("edit-tag-picker")?.addEventListener("click", (e) => {
     if (toggleTagGroup(e.target)) return;
@@ -575,12 +646,8 @@ async function openEditSheet(log) {
   const when = document.getElementById("entry-edit-when");
   if (when) when.textContent = log.created_at ? formatWhen(log.created_at) : "";
 
-  const slider = document.getElementById("edit-pain-slider");
-  const painValue = document.getElementById("edit-pain-value");
-  if (slider) {
-    slider.value = String(log.pain_level || 5);
-    syncPainUI(slider, painValue);
-  }
+  const initialPain = log.pain_level != null ? Number(log.pain_level) : null;
+  editPainPicker?.setValue(initialPain);
   const notes = document.getElementById("edit-log-notes");
   if (notes) notes.value = log.short_notes || "";
 
@@ -635,6 +702,14 @@ async function doSaveEditSheet() {
   if (!editingLogId) return;
   const st = document.getElementById("entry-edit-status");
   const btn = document.getElementById("btn-entry-edit-save");
+  const painLevel = editPainPicker ? editPainPicker.getValue() : null;
+  if (!isValidPainSelection(painLevel)) {
+    if (st) {
+      st.textContent = "Choose a pain level (1–10) or \"No pain / not about pain\" first.";
+      st.classList.add("error");
+    }
+    return;
+  }
   st?.classList.remove("error");
   if (st) st.textContent = "Saving…";
   const idleLabel = btn ? btn.textContent : "";
@@ -646,7 +721,7 @@ async function doSaveEditSheet() {
     await api(`/api/logs/${encodeURIComponent(editingLogId)}`, {
       method: "PATCH",
       body: {
-        pain_level: Number(document.getElementById("edit-pain-slider")?.value || 5),
+        pain_level: painLevel,
         short_notes: document.getElementById("edit-log-notes")?.value || "",
         tags: [...editSelectedTags].join(","),
       },

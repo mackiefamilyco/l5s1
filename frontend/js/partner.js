@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { appConfirm } from "./dialog.js";
-import { autoOpenPatientId, canWriteObservation, runExclusive } from "./helpers.js";
+import { autoOpenPatientId, canWriteObservation, painBand, runExclusive } from "./helpers.js";
 import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags.js";
 
 let selectedPatientId = null;
@@ -169,16 +169,14 @@ async function openPatient(id) {
     const data = await api(`/api/partner/patients/${id}/logs`);
     const logs = data.logs || [];
     if (!logs.length) {
-      list.innerHTML = `<li class="empty-state" style="border:none;background:transparent">No logs yet.</li>`;
+      list.innerHTML = `<li class="empty-state">No logs yet.</li>`;
       return;
     }
     list.innerHTML = logs
       .map((l) => {
         const notes = (l.short_notes || "").trim();
         const pain = Number(l.pain_level) || 0;
-        let band = "mid";
-        if (pain <= 3) band = "low";
-        else if (pain >= 7) band = "high";
+        const band = painBand(pain);
         return `
       <li class="entry-card ${l.is_observation ? "obs" : ""}" data-pain-band="${band}">
         <div class="entry-top">

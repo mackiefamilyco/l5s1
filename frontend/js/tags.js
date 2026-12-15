@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { painBand, painLabel } from "./helpers.js";
 
 /** @type {Map<string, { key: string, label: string, kind: string }>} */
 let catalog = new Map();
@@ -157,10 +158,8 @@ export function renderTagCountBadges(tagCounts) {
 
 export function painBadge(level) {
   const n = Number(level) || 0;
-  let band = "mid";
-  if (n <= 3) band = "low";
-  else if (n >= 7) band = "high";
-  return `<span class="badge pain-badge pain-badge--${band}">Pain ${n}</span>`;
+  const band = painBand(n);
+  return `<span class="badge pain-badge pain-badge--${band}">${escapeHtml(painLabel(n))}</span>`;
 }
 
 export function formatWhen(iso) {

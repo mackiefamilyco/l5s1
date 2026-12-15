@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { calendarDateInput, formatCalendarDate, localDateInput } from "./helpers.js";
+import { calendarDateInput, formatCalendarDate, localDateInput, painBand } from "./helpers.js";
 import {
   ensureTagCatalog,
   formatWhen,
@@ -179,12 +179,18 @@ async function refreshSummary() {
       printMeta.textContent = `${name} · ${rangeText}${focus} · L5S1 visit summary`;
     }
 
+    const painCount = Number(data.pain_count ?? 0);
     if (box) {
+      const painStatsHTML = painCount > 0
+        ? `
+        <div class="stat"><span>Avg pain</span><strong>${Number(data.avg_pain || 0).toFixed(1)}</strong></div>
+        <div class="stat"><span>Lowest</span><strong>${data.min_pain}</strong></div>
+        <div class="stat"><span>Highest</span><strong>${data.max_pain}</strong></div>
+        `
+        : `<div class="stat stat--wide"><span>Pain readings</span><strong class="stat-muted">No pain readings</strong></div>`;
       box.innerHTML = `
         <div class="stat"><span>Entries</span><strong>${data.count ?? 0}</strong></div>
-        <div class="stat"><span>Avg pain</span><strong>${Number(data.avg_pain || 0).toFixed(1)}</strong></div>
-        <div class="stat"><span>Lowest</span><strong>${data.count ? data.min_pain : "—"}</strong></div>
-        <div class="stat"><span>Highest</span><strong>${data.count ? data.max_pain : "—"}</strong></div>
+        ${painStatsHTML}
         <div class="stat"><span>Per week</span><strong>${Number(data.entries_per_week || 0).toFixed(1)}</strong></div>
         <div class="stat"><span>Partner notes</span><strong>${data.observation_count ?? 0}</strong></div>
       `;
@@ -208,7 +214,9 @@ async function refreshSummary() {
     }
 
     if (histBox) {
-      histBox.innerHTML = renderPainHistogram(data.pain_histogram || []);
+      histBox.innerHTML = painCount > 0
+        ? renderPainHistogram(data.pain_histogram || [])
+        : `<p class="muted empty-inline">No pain readings in this period.</p>`;
     }
 
     if (obsList) {
@@ -228,6 +236,7 @@ async function refreshSummary() {
             <li class="entry-card entry-card--observation" data-pain-band="${painBand(o.pain_level)}">
               <div class="entry-top">
                 <time class="entry-when">${escapeHtml(formatWhen(o.created_at))}</time>
+                ${painBadge(o.pain_level)}
                 <span class="badge badge-obs">${escapeHtml(who)}</span>
               </div>
               ${notes ? `<div class="entry-notes">${escapeHtml(notes)}</div>` : ""}
@@ -273,15 +282,15 @@ function emptyCoachHTML({ kind, packLabel, packFilter }) {
   const focus = packLabel || packFilter;
   if (focus) {
     const what = kind === "observations" ? "partner notes" : "check-ins";
-    return `<li class="empty-state clin-empty-coach" style="border:none;background:transparent">
+    return `<li class="empty-state clin-empty-coach">
       <p>No ${what} with <strong>${escapeHtml(focus)}</strong> tags in this period.</p>
       <p class="muted">Try <strong>All conditions</strong>, or tag entries with this pack on Home / Partner so they show up in a focused visit.</p>
     </li>`;
   }
   if (kind === "observations") {
-    return `<li class="empty-state" style="border:none;background:transparent">No partner observations in this period.</li>`;
+    return `<li class="empty-state">No partner observations in this period.</li>`;
   }
-  return `<li class="empty-state" style="border:none;background:transparent">No patient entries in this period.</li>`;
+  return `<li class="empty-state">No patient entries in this period.</li>`;
 }
 
 function renderGroupedTagCounts(groups, fallbackCounts) {
@@ -345,11 +354,15 @@ async function shareSummary() {
   const until = data.until ? new Date(data.until).toLocaleDateString() : "—";
   const name = data.patient_name || "Patient";
   const focus = data.pack_filter_label ? `Focus: ${data.pack_filter_label}` : "Focus: All conditions";
+  const painCount = Number(data.pain_count ?? 0);
+  const painLine = painCount > 0
+    ? `Entries: ${data.count ?? 0} · Pain readings: ${painCount} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.min_pain}–${data.max_pain}`
+    : `Entries: ${data.count ?? 0} · No pain readings`;
   const lines = [
     `L5S1 visit summary — ${name}`,
     `Period: ${since} – ${until}`,
     focus,
-    `Entries: ${data.count ?? 0} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.count ? data.min_pain : "—"}–${data.count ? data.max_pain : "—"}`,
+    painLine,
     `Partner notes: ${data.observation_count ?? 0}`,
   ];
   const groups = data.tag_groups || [];
@@ -389,24 +402,19 @@ async function shareSummary() {
   }
 }
 
-function painBand(level) {
-  const n = Number(level) || 0;
-  if (n <= 3) return "low";
-  if (n >= 7) return "high";
-  return "mid";
-}
-
 function renderPainHistogram(hist) {
   const max = Math.max(1, ...hist.slice(1, 11));
   const bars = [];
   for (let i = 1; i <= 10; i++) {
     const n = hist[i] || 0;
-    const pct = Math.round((n / max) * 100);
+    const pct = n > 0 ? Math.max(4, Math.round((n / max) * 100)) : 2;
     const band = painBand(i);
     bars.push(`
       <div class="hist-col" title="Pain ${i}: ${n} entries">
         <div class="hist-bar-wrap">
-          <div class="hist-bar hist-bar--${band}" style="height:${pct}%"></div>
+          <svg class="hist-bar-svg" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true">
+            <rect class="hist-bar-fill hist-bar--${band}" x="0" y="${100 - pct}" width="10" height="${pct}" rx="2" />
+          </svg>
         </div>
         <span class="hist-label">${i}</span>
         <span class="hist-count">${n || ""}</span>

@@ -84,3 +84,39 @@ export function autoOpenPatientId(patients) {
 export function canWriteObservation(link) {
   return Boolean(link && link.can_write);
 }
+
+/** Severity band for a pain level: 0 -> none, 1-3 -> low, 4-6 -> mid, 7-10 -> high. */
+export function painBand(level) {
+  const n = Number(level);
+  if (!Number.isFinite(n) || n <= 0) return "none";
+  if (n <= 3) return "low";
+  if (n <= 6) return "mid";
+  return "high";
+}
+
+/** Human-readable badge label for a pain level (0 displays as "Check-in"). */
+export function painLabel(level) {
+  const n = Number(level);
+  if (!Number.isFinite(n) || n <= 0) return "Check-in";
+  return `Pain ${n}`;
+}
+
+/** Readout text shown beside the pain tap grid. */
+export function painReadoutText(level) {
+  if (level === null || level === undefined || level === "") return "—";
+  const n = Number(level);
+  if (!Number.isFinite(n) || n < 0 || n > 10) return "—";
+  if (n === 0) return "No pain";
+  return String(n);
+}
+
+/** True when a valid integer pain selection (0..10) has been chosen. */
+export function isValidPainSelection(level) {
+  return typeof level === "number" && Number.isInteger(level) && level >= 0 && level <= 10;
+}
+
+/** Normalize legacy "Pain 0" notification bodies to "Check-in". */
+export function formatNotificationBody(body) {
+  const s = String(body ?? "");
+  return s.replace(/^Pain 0(?=\s|$|\s*·)/, "Check-in");
+}

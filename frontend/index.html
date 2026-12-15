@@ -128,16 +128,31 @@
           <p class="lede">One tap for pain level, optional notes and tags.</p>
         </div>
 
-        <div class="pain-block">
+        <div class="pain-block" id="pain-picker">
           <div class="pain-header">
-            <label for="pain-slider">Pain level</label>
-            <span id="pain-value" class="pain-readout" data-level="mid">5</span>
+            <span class="pain-title" id="pain-picker-label">Pain level</span>
+            <span id="pain-value" class="pain-readout" data-level="none" aria-live="polite">—</span>
           </div>
-          <input id="pain-slider" type="range" min="1" max="10" value="5" aria-valuemin="1" aria-valuemax="10" aria-valuenow="5" />
-          <div class="pain-scale">
-            <span>Mild</span>
-            <span>Moderate</span>
-            <span>Severe</span>
+          <div class="pain-radiogroup" role="radiogroup" aria-labelledby="pain-picker-label">
+            <div class="pain-grid">
+              <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="1">1</button>
+              <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="2">2</button>
+              <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="3">3</button>
+              <button type="button" class="pain-btn pain-btn--mid" role="radio" aria-checked="false" data-pain="4">4</button>
+              <button type="button" class="pain-btn pain-btn--mid" role="radio" aria-checked="false" data-pain="5">5</button>
+              <button type="button" class="pain-btn pain-btn--mid" role="radio" aria-checked="false" data-pain="6">6</button>
+              <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="7">7</button>
+              <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="8">8</button>
+              <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="9">9</button>
+              <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="10">10</button>
+            </div>
+            <div class="pain-scale" aria-hidden="true">
+              <span>1–3 Mild</span>
+              <span>4–6 Moderate</span>
+              <span>7–10 Severe</span>
+            </div>
+            <button type="button" class="pain-btn pain-btn--none" role="radio" aria-checked="false" data-pain="0">No pain / not about pain</button>
+            <p class="pain-zero-hint">For blood pressure, glucose, sleep, or other non-pain check-ins (excluded from pain averages).</p>
           </div>
         </div>
 
@@ -167,13 +182,28 @@
         <div class="entry-edit-panel" role="dialog" aria-modal="true" aria-labelledby="entry-edit-title">
           <h3 id="entry-edit-title">Edit entry</h3>
           <p class="muted" id="entry-edit-when"></p>
-          <div class="pain-block">
+          <div class="pain-block" id="edit-pain-picker">
             <div class="pain-header">
-              <label for="edit-pain-slider">Pain level</label>
-              <span id="edit-pain-value" class="pain-readout" data-level="mid">5</span>
+              <span class="pain-title" id="edit-pain-picker-label">Pain level</span>
+              <span id="edit-pain-value" class="pain-readout" data-level="none" aria-live="polite">—</span>
             </div>
-            <input id="edit-pain-slider" type="range" min="1" max="10" value="5" />
-            <div class="pain-scale"><span>Mild</span><span>Moderate</span><span>Severe</span></div>
+            <div class="pain-radiogroup" role="radiogroup" aria-labelledby="edit-pain-picker-label">
+              <div class="pain-grid">
+                <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="1">1</button>
+                <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="2">2</button>
+                <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="3">3</button>
+                <button type="button" class="pain-btn pain-btn--mid" role="radio" aria-checked="false" data-pain="4">4</button>
+                <button type="button" class="pain-btn pain-btn--mid" role="radio" aria-checked="false" data-pain="5">5</button>
+                <button type="button" class="pain-btn pain-btn--mid" role="radio" aria-checked="false" data-pain="6">6</button>
+                <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="7">7</button>
+                <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="8">8</button>
+                <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="9">9</button>
+                <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="10">10</button>
+              </div>
+              <div class="pain-scale" aria-hidden="true"><span>1–3 Mild</span><span>4–6 Moderate</span><span>7–10 Severe</span></div>
+              <button type="button" class="pain-btn pain-btn--none" role="radio" aria-checked="false" data-pain="0">No pain / not about pain</button>
+              <p class="pain-zero-hint">For non-pain check-ins (excluded from pain averages).</p>
+            </div>
           </div>
           <label>
             Notes

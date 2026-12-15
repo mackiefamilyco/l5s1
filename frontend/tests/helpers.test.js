@@ -6,6 +6,11 @@ import {
   canWriteObservation,
   catalogSignature,
   formatCalendarDate,
+  formatNotificationBody,
+  isValidPainSelection,
+  painBand,
+  painLabel,
+  painReadoutText,
   parseModeFromUrl,
   parseModeParam,
   runExclusive,
@@ -88,4 +93,39 @@ test("partner helpers", () => {
   assert.equal(canWriteObservation({ can_write: true }), true);
   assert.equal(canWriteObservation({ can_write: false }), false);
   assert.equal(canWriteObservation(null), false);
+});
+
+test("pain helpers handle 0 as Check-in and classify 1-10 bands", () => {
+  assert.equal(painBand(0), "none");
+  assert.equal(painBand(null), "none");
+  assert.equal(painBand(1), "low");
+  assert.equal(painBand(3), "low");
+  assert.equal(painBand(4), "mid");
+  assert.equal(painBand(6), "mid");
+  assert.equal(painBand(7), "high");
+  assert.equal(painBand(10), "high");
+
+  assert.equal(painLabel(0), "Check-in");
+  assert.equal(painLabel(1), "Pain 1");
+  assert.equal(painLabel(10), "Pain 10");
+
+  assert.equal(painReadoutText(null), "—");
+  assert.equal(painReadoutText(0), "No pain");
+  assert.equal(painReadoutText(5), "5");
+
+  assert.equal(isValidPainSelection(0), true);
+  assert.equal(isValidPainSelection(1), true);
+  assert.equal(isValidPainSelection(10), true);
+  assert.equal(isValidPainSelection(null), false);
+  assert.equal(isValidPainSelection(-1), false);
+  assert.equal(isValidPainSelection(11), false);
+  assert.equal(isValidPainSelection(5.5), false);
+});
+
+test("formatNotificationBody turns legacy Pain 0 into Check-in", () => {
+  assert.equal(formatNotificationBody("Pain 0"), "Check-in");
+  assert.equal(formatNotificationBody("Pain 0 · BP 122/78"), "Check-in · BP 122/78");
+  assert.equal(formatNotificationBody("Check-in · BP 122/78"), "Check-in · BP 122/78");
+  assert.equal(formatNotificationBody("Pain 10 · flare"), "Pain 10 · flare");
+  assert.equal(formatNotificationBody("Pain 4"), "Pain 4");
 });
