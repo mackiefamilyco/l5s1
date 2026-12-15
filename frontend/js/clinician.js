@@ -1,5 +1,16 @@
 import { api } from "./api.js";
-import { calendarDateInput, formatCalendarDate, localDateInput, painBand } from "./helpers.js";
+import {
+  calendarDateInput,
+  formatCalendarDate,
+  localDateInput,
+  painBand,
+  toLocalDatetimeMinute,
+} from "./helpers.js";
+import {
+  renderPainTrendChart,
+  resolveLastVisitState,
+  sliceTimeline,
+} from "./summary-chart.js";
 import {
   ensureTagCatalog,
   formatWhen,
@@ -9,273 +20,689 @@ import {
   renderTagCountBadges,
 } from "./tags.js";
 
-let activePreset = "90";
-let activePackFilter = "all"; // all | heart | stenosis | ...
-let lastSummary = null;
-let lastVisitISO = null; // date YYYY-MM-DD or null
+let ownSummaryView = null;
 
 export function initClinician() {
-  // exported for mode switches
-  document.getElementById("btn-clin-refresh")?.addEventListener("click", () => {
-    activePreset = "custom";
-    syncPresetUI();
-    refreshSummary();
+  const root = document.getElementById("clin-summary-root");
+  if (!root) return;
+  ownSummaryView = createSummaryView({
+    container: root,
+    idPrefix: "clin",
+    readOnly: false,
   });
-
-  document.getElementById("clin-presets")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-days], button[data-preset]");
-    if (!btn) return;
-    if (btn.dataset.preset === "last_visit") {
-      activePreset = "last_visit";
-      const input = document.getElementById("clin-since");
-      if (input) input.value = "";
-      syncPresetUI();
-      refreshSummary();
-      return;
-    }
-    activePreset = btn.dataset.days;
-    const days = Number(btn.dataset.days);
-    const input = document.getElementById("clin-since");
-    if (input) {
-      const d = new Date();
-      d.setDate(d.getDate() - days);
-      input.value = toDatetimeLocal(d);
-    }
-    syncPresetUI();
-    refreshSummary();
-  });
-
-  document.getElementById("clin-pack-filters")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-pack-filter]");
-    if (!btn) return;
-    activePackFilter = btn.dataset.packFilter || "all";
-    syncPackFilterUI();
-    refreshSummary();
-  });
-
-  document.getElementById("btn-clin-print")?.addEventListener("click", () => {
-    window.print();
-  });
-
-  document.getElementById("btn-clin-share")?.addEventListener("click", shareSummary);
-
-  document.getElementById("btn-clin-set-visit-today")?.addEventListener("click", () => {
-    const el = document.getElementById("clin-last-visit");
-    if (el) el.value = localDateInput();
-  });
-
-  document.getElementById("btn-clin-save-visit")?.addEventListener("click", saveLastVisit);
-
-  syncPresetUI();
-  refreshSummary();
+  ownSummaryView.load();
 }
 
 /** Reload when user opens Summary tab. */
 export function loadClinicianSummary() {
-  return refreshSummary();
+  if (!ownSummaryView) {
+    initClinician();
+    return;
+  }
+  return ownSummaryView.load();
 }
 
-function syncPresetUI() {
-  document.querySelectorAll("#clin-presets button").forEach((b) => {
-    const id = b.dataset.preset || b.dataset.days;
-    b.classList.toggle("active", id === activePreset);
+/**
+ * Reusable Visit Summary renderer for both the user's own Summary tab
+ * (readOnly: false) and a care partner's read-only view of a linked patient
+ * (readOnly: true, fetching GET /api/logs/summary?patient_id=<id>).
+ *
+ * @param {{ container: HTMLElement, idPrefix: string, readOnly?: boolean, onPrint?: () => void }} opts
+ */
+export function createSummaryView({ container, idPrefix, readOnly = false, onPrint = null }) {
+  let activePreset = "90";
+  let activePackFilter = "all";
+  let activePatientId = null;
+  let lastSummary = null;
+  let showAllTimeline = false;
+  let effectiveLastVisitISO = null;
+  let loadSeq = 0;
+
+  container.innerHTML = buildSummaryShellHTML(idPrefix, readOnly);
+
+  const q = (sel) => container.querySelector(`[data-sum="${sel}"]`);
+  const periodEl = q("period-label");
+  const printMetaEl = q("print-meta");
+  const presetsEl = q("presets");
+  const lastVisitPresetBtn = q("preset-last-visit");
+  const datesToggleBtn = q("dates-toggle");
+  const datesPanelEl = q("dates-panel");
+  const lastVisitLabelEl = q("last-visit-label");
+  const lastVisitNoteEl = q("last-visit-note");
+  const lastVisitInput = q("last-visit-input");
+  const visitTodayBtn = q("btn-visit-today");
+  const visitSaveBtn = q("btn-visit-save");
+  const visitClearBtn = q("btn-visit-clear");
+  const visitStatusEl = q("visit-status");
+  const sinceInput = q("since-input");
+  const customRefreshBtn = q("btn-custom-refresh");
+  const packFiltersEl = q("pack-filters");
+  const errorEl = q("error");
+  const bodyEl = q("body");
+  const overviewEl = q("overview");
+  const trendChartSec = q("trend-chart-section");
+  const trendChartEl = q("trend-chart");
+  const histEl = q("histogram");
+  const tagsHeadingEl = q("tags-heading");
+  const tagsEl = q("tags");
+  const obsListEl = q("observations");
+  const trendListEl = q("trend-list");
+  const timelineFooterEl = q("timeline-footer");
+
+  // Wire Dates disclosure
+  datesToggleBtn?.addEventListener("click", () => {
+    const open = datesToggleBtn.getAttribute("aria-expanded") !== "true";
+    datesToggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (datesPanelEl) datesPanelEl.hidden = !open;
   });
-  const lastBtn = document.getElementById("btn-preset-last-visit");
-  if (lastBtn) {
-    lastBtn.disabled = !lastVisitISO;
-    lastBtn.title = lastVisitISO
-      ? `Since ${lastVisitISO}`
-      : "Save a last visit date below first";
-  }
-}
 
-function syncPackFilterUI() {
-  document.querySelectorAll("#clin-pack-filters button[data-pack-filter]").forEach((b) => {
-    b.classList.toggle("active", (b.dataset.packFilter || "all") === activePackFilter);
-  });
-}
-
-function renderPackFilters(filters) {
-  const box = document.getElementById("clin-pack-filters");
-  if (!box) return;
-  const list = Array.isArray(filters) && filters.length
-    ? filters
-    : [{ key: "all", label: "All conditions" }];
-  // Keep selection if still valid
-  if (!list.some((f) => f.key === activePackFilter)) {
-    activePackFilter = "all";
-  }
-  box.innerHTML = list
-    .map((f) => {
-      const key = f.key || "all";
-      const on = key === activePackFilter ? " active" : "";
-      return `<button type="button" class="clin-pack-btn${on}" data-pack-filter="${escapeAttr(key)}">${escapeHtml(f.label || key)}</button>`;
-    })
-    .join("");
-}
-
-async function refreshSummary() {
-  const box = document.getElementById("clin-summary");
-  const tagsBox = document.getElementById("clin-tags");
-  const histBox = document.getElementById("clin-histogram");
-  const trend = document.getElementById("clin-trend");
-  const obsList = document.getElementById("clin-observations");
-  const periodEl = document.getElementById("clin-period-label");
-  const sinceInput = document.getElementById("clin-since");
-  const printMeta = document.getElementById("clin-print-meta");
-
-  const params = new URLSearchParams();
-  if (activePreset === "last_visit") {
-    params.set("since_last_visit", "1");
-  } else if (sinceInput?.value) {
-    const d = new Date(sinceInput.value);
-    if (!Number.isNaN(d.getTime())) {
-      params.set("since", d.toISOString());
+  // Wire preset buttons
+  presetsEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-days], button[data-preset]");
+    if (!btn || btn.disabled) return;
+    showAllTimeline = false;
+    if (btn.dataset.preset === "last_visit") {
+      activePreset = "last_visit";
+      if (sinceInput) sinceInput.value = "";
+      syncPresetUI();
+      void refresh();
+      return;
     }
-  }
-  if (activePackFilter && activePackFilter !== "all") {
-    params.set("pack", activePackFilter);
-  }
-  const qs = params.toString();
-  const q = qs ? `?${qs}` : "";
-
-  await ensureTagCatalog();
-
-  try {
-    const data = await api(`/api/logs/summary${q}`);
-    lastSummary = data;
-
-    renderPackFilters(data.pack_filters);
-    if (data.pack_filter) {
-      activePackFilter = data.pack_filter;
-    }
-    syncPackFilterUI();
-
-    if (data.last_visit_at) {
-      lastVisitISO = calendarDateInput(data.last_visit_at);
-      const visitEl = document.getElementById("clin-last-visit");
-      if (visitEl && !visitEl.value) visitEl.value = lastVisitISO;
-    } else {
-      lastVisitISO = null;
+    activePreset = btn.dataset.days;
+    const days = Number(btn.dataset.days);
+    if (sinceInput) {
+      const d = new Date();
+      d.setDate(d.getDate() - days);
+      sinceInput.value = toLocalDatetimeMinute(d);
     }
     syncPresetUI();
+    void refresh();
+  });
 
-    const since = data.since ? new Date(data.since) : null;
-    const until = data.until ? new Date(data.until) : new Date();
-    const rangeText =
-      since && !Number.isNaN(since.getTime())
-        ? `${data.since_source === "last_visit" ? formatCalendarDate(data.since) : since.toLocaleDateString()} – ${until.toLocaleDateString()}`
-        : "Last 90 days";
-    if (periodEl) {
-      const bits = [rangeText];
-      if (data.since_source === "last_visit") bits.push("since last visit");
-      if (data.pack_filter_label) bits.push(data.pack_filter_label);
-      periodEl.textContent = bits.join(" · ");
-    }
-    if (printMeta) {
-      const name = data.patient_name || "Patient";
-      const focus = data.pack_filter_label ? ` · Focus: ${data.pack_filter_label}` : "";
-      printMeta.hidden = false;
-      printMeta.textContent = `${name} · ${rangeText}${focus} · L5S1 visit summary`;
-    }
+  // Wire custom range button
+  customRefreshBtn?.addEventListener("click", () => {
+    activePreset = "custom";
+    showAllTimeline = false;
+    syncPresetUI();
+    void refresh();
+  });
 
-    const painCount = Number(data.pain_count ?? 0);
-    if (box) {
-      const painStatsHTML = painCount > 0
-        ? `
-        <div class="stat"><span>Avg pain</span><strong>${Number(data.avg_pain || 0).toFixed(1)}</strong></div>
-        <div class="stat"><span>Lowest</span><strong>${data.min_pain}</strong></div>
-        <div class="stat"><span>Highest</span><strong>${data.max_pain}</strong></div>
-        `
-        : `<div class="stat stat--wide"><span>Pain readings</span><strong class="stat-muted">No pain readings</strong></div>`;
-      box.innerHTML = `
-        <div class="stat"><span>Entries</span><strong>${data.count ?? 0}</strong></div>
-        ${painStatsHTML}
-        <div class="stat"><span>Per week</span><strong>${Number(data.entries_per_week || 0).toFixed(1)}</strong></div>
-        <div class="stat"><span>Partner notes</span><strong>${data.observation_count ?? 0}</strong></div>
-      `;
-    }
+  // Wire Print / Share
+  q("btn-print")?.addEventListener("click", () => {
+    if (typeof onPrint === "function") onPrint();
+    else window.print();
+  });
+  q("btn-share")?.addEventListener("click", () => {
+    void shareSummary();
+  });
 
-    const tagsHeading = document.getElementById("clin-tags-heading");
-    if (tagsHeading) {
-      tagsHeading.textContent = data.pack_filter_label
-        ? `Tags in period · ${data.pack_filter_label}`
-        : "Tags in period";
-    }
-    if (tagsBox) {
-      const groups = data.tag_groups || [];
-      const counts = data.tag_counts || {};
-      const empty = !groups.length && !Object.keys(counts).length;
-      if (empty && data.pack_filter_label) {
-        tagsBox.innerHTML = `<p class="muted empty-inline">No ${escapeHtml(data.pack_filter_label)} tags in this period. Switch to <strong>All conditions</strong> or tag check-ins with this pack.</p>`;
-      } else {
-        tagsBox.innerHTML = renderGroupedTagCounts(groups, counts);
-      }
-    }
+  // Wire condition focus chips
+  packFiltersEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-pack-filter]");
+    if (!btn) return;
+    activePackFilter = btn.dataset.packFilter || "all";
+    showAllTimeline = false;
+    syncPackFilterUI();
+    void refresh();
+  });
 
-    if (histBox) {
-      histBox.innerHTML = painCount > 0
-        ? renderPainHistogram(data.pain_histogram || [])
-        : `<p class="muted empty-inline">No pain readings in this period.</p>`;
-    }
+  // Wire data table toggle inside chart container
+  trendChartEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".chart-table-toggle");
+    if (!btn) return;
+    const open = btn.getAttribute("aria-expanded") !== "true";
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    btn.textContent = open ? "Hide daily data table" : "Show daily data table";
+    const targetId = btn.getAttribute("aria-controls");
+    const target = targetId ? document.getElementById(targetId) : null;
+    if (target) target.hidden = !open;
+  });
 
-    if (obsList) {
-      const obs = data.observations || [];
-      if (!obs.length) {
-        obsList.innerHTML = emptyCoachHTML({
-          kind: "observations",
-          packLabel: data.pack_filter_label,
-          packFilter: data.pack_filter,
-        });
-      } else {
-        obsList.innerHTML = obs
-          .map((o) => {
-            const who = o.author_name || "Partner";
-            const notes = (o.short_notes || "").trim();
-            return `
-            <li class="entry-card entry-card--observation" data-pain-band="${painBand(o.pain_level)}">
-              <div class="entry-top">
-                <time class="entry-when">${escapeHtml(formatWhen(o.created_at))}</time>
-                ${painBadge(o.pain_level)}
-                <span class="badge badge-obs">${escapeHtml(who)}</span>
-              </div>
-              ${notes ? `<div class="entry-notes">${escapeHtml(notes)}</div>` : ""}
-              ${o.tags ? renderTagBadges(o.tags) : ""}
-            </li>`;
-          })
-          .join("");
-      }
-    }
+  // Wire timeline "Show all" / "Show fewer" toggle
+  timelineFooterEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-timeline-toggle]");
+    if (!btn || !lastSummary) return;
+    showAllTimeline = !showAllTimeline;
+    renderTimeline(lastSummary);
+  });
 
-    if (trend) {
-      const rows = (data.trend || []).slice().reverse().slice(0, 40);
-      if (!rows.length) {
-        trend.innerHTML = emptyCoachHTML({
-          kind: "entries",
-          packLabel: data.pack_filter_label,
-          packFilter: data.pack_filter,
-          totalHint: data.count,
-        });
-      } else {
-        trend.innerHTML = rows
-          .map((t) => {
-            const notes = (t.short_notes || "").trim();
-            return `
-            <li class="entry-card" data-pain-band="${painBand(t.pain_level)}">
-              <div class="entry-top">
-                <time class="entry-when">${escapeHtml(formatWhen(t.created_at))}</time>
-                ${painBadge(t.pain_level)}
-              </div>
-              ${notes ? `<div class="entry-notes">${escapeHtml(notes)}</div>` : ""}
-              ${t.tags ? renderTagBadges(t.tags) : ""}
-            </li>`;
-          })
-          .join("");
-      }
-    }
-  } catch (err) {
-    if (box) box.innerHTML = `<p class="status error">${escapeHtml(err.message)}</p>`;
+  // Wire Last Visit editor (only present when !readOnly)
+  if (!readOnly) {
+    visitTodayBtn?.addEventListener("click", () => {
+      if (lastVisitInput) lastVisitInput.value = localDateInput();
+    });
+    visitSaveBtn?.addEventListener("click", () => {
+      void saveLastVisit();
+    });
+    visitClearBtn?.addEventListener("click", () => {
+      void clearLastVisit();
+    });
   }
+
+  function syncPresetUI(presetTitle) {
+    presetsEl?.querySelectorAll("button").forEach((b) => {
+      const id = b.dataset.preset || b.dataset.days;
+      b.classList.toggle("active", id === activePreset);
+    });
+    if (lastVisitPresetBtn) {
+      lastVisitPresetBtn.disabled = !effectiveLastVisitISO;
+      if (presetTitle) {
+        lastVisitPresetBtn.title = presetTitle;
+      } else {
+        lastVisitPresetBtn.title = effectiveLastVisitISO
+          ? `Since ${effectiveLastVisitISO}`
+          : "No last visit date saved";
+      }
+    }
+  }
+
+  function syncPackFilterUI() {
+    packFiltersEl?.querySelectorAll("button[data-pack-filter]").forEach((b) => {
+      b.classList.toggle("active", (b.dataset.packFilter || "all") === activePackFilter);
+    });
+  }
+
+  function renderPackFilters(filters) {
+    if (!packFiltersEl) return;
+    const list =
+      Array.isArray(filters) && filters.length
+        ? filters
+        : [{ key: "all", label: "All conditions" }];
+    if (!list.some((f) => f.key === activePackFilter)) {
+      activePackFilter = "all";
+    }
+    packFiltersEl.innerHTML = list
+      .map((f) => {
+        const key = f.key || "all";
+        const on = key === activePackFilter ? " active" : "";
+        return `<button type="button" class="clin-pack-btn${on}" data-pack-filter="${escapeAttr(key)}">${escapeHtml(f.label || key)}</button>`;
+      })
+      .join("");
+  }
+
+  function applyLastVisitUI(data, packEndpointInfo = null) {
+    const byPack = { ...(data.last_visit_by_pack || {}) };
+    if (packEndpointInfo && packEndpointInfo.pack) {
+      if (packEndpointInfo.date) byPack[packEndpointInfo.pack] = packEndpointInfo.date;
+      else delete byPack[packEndpointInfo.pack];
+    }
+    const effectiveAt =
+      packEndpointInfo && packEndpointInfo.effective_date
+        ? `${packEndpointInfo.effective_date}T00:00:00Z`
+        : data.effective_last_visit_at || null;
+    const source = (packEndpointInfo && packEndpointInfo.source) || data.last_visit_source || "";
+
+    const lv = resolveLastVisitState({
+      packFilter: activePackFilter,
+      packLabel: data.pack_filter_label || "",
+      lastVisitAt: data.last_visit_at || null,
+      lastVisitByPack: byPack,
+      effectiveLastVisitAt: effectiveAt,
+      lastVisitSource: source,
+    });
+
+    effectiveLastVisitISO = lv.effectiveDate || null;
+    syncPresetUI(lv.presetTitle);
+
+    if (!readOnly) {
+      if (lastVisitLabelEl) lastVisitLabelEl.textContent = lv.editorLabel;
+      if (lastVisitNoteEl) lastVisitNoteEl.textContent = lv.sourceNote;
+      if (lastVisitInput) lastVisitInput.value = lv.inputValue;
+      if (visitClearBtn) visitClearBtn.disabled = !lv.canClear;
+    }
+  }
+
+  function renderTimeline(data) {
+    if (!trendListEl) return;
+    const page = sliceTimeline(data.trend || [], showAllTimeline);
+    if (!page.total) {
+      trendListEl.innerHTML = emptyCoachHTML({
+        kind: "entries",
+        packLabel: data.pack_filter_label,
+        packFilter: data.pack_filter,
+      });
+      if (timelineFooterEl) {
+        timelineFooterEl.hidden = true;
+        timelineFooterEl.innerHTML = "";
+      }
+      return;
+    }
+
+    trendListEl.innerHTML = page.visible
+      .map((t) => {
+        const notes = (t.short_notes || "").trim();
+        return `
+        <li class="entry-card" data-pain-band="${painBand(t.pain_level)}">
+          <div class="entry-top">
+            <time class="entry-when">${escapeHtml(formatWhen(t.created_at))}</time>
+            ${painBadge(t.pain_level)}
+          </div>
+          ${notes ? `<div class="entry-notes">${escapeHtml(notes)}</div>` : ""}
+          ${t.tags ? renderTagBadges(t.tags) : ""}
+        </li>`;
+      })
+      .join("");
+
+    if (timelineFooterEl) {
+      if (page.hasMore) {
+        timelineFooterEl.hidden = false;
+        timelineFooterEl.innerHTML = `
+          <span class="timeline-count-text">${escapeHtml(page.label)}</span>
+          <button type="button" class="secondary timeline-toggle-btn no-print" data-timeline-toggle>${escapeHtml(page.buttonLabel)}</button>
+        `;
+      } else {
+        timelineFooterEl.hidden = true;
+        timelineFooterEl.innerHTML = "";
+      }
+    }
+  }
+
+  async function refresh() {
+    const seq = ++loadSeq;
+    const params = new URLSearchParams();
+    if (activePatientId) {
+      params.set("patient_id", activePatientId);
+    }
+    if (activePreset === "last_visit") {
+      params.set("since_last_visit", "1");
+    } else if (sinceInput?.value) {
+      const d = new Date(sinceInput.value);
+      if (!Number.isNaN(d.getTime())) {
+        params.set("since", d.toISOString());
+      }
+    }
+    if (activePackFilter && activePackFilter !== "all") {
+      params.set("pack", activePackFilter);
+    }
+    const qs = params.toString();
+    const url = `/api/logs/summary${qs ? `?${qs}` : ""}`;
+
+    await ensureTagCatalog();
+
+    try {
+      const data = await api(url);
+      if (seq !== loadSeq) return;
+      lastSummary = data;
+
+      if (errorEl) {
+        errorEl.hidden = true;
+        errorEl.textContent = "";
+      }
+      if (bodyEl) bodyEl.hidden = false;
+
+      renderPackFilters(data.pack_filters);
+      if (data.pack_filter) {
+        activePackFilter = data.pack_filter;
+      }
+      syncPackFilterUI();
+
+      let packInfo = null;
+      if (!readOnly && activePackFilter && activePackFilter !== "all") {
+        try {
+          packInfo = await api(`/api/auth/last-visits/${encodeURIComponent(activePackFilter)}`);
+        } catch {
+          packInfo = null;
+        }
+        if (seq !== loadSeq) return;
+      }
+      applyLastVisitUI(data, packInfo);
+
+      const since = data.since ? new Date(data.since) : null;
+      const until = data.until ? new Date(data.until) : new Date();
+      const rangeText =
+        since && !Number.isNaN(since.getTime())
+          ? `${data.since_source === "last_visit" ? formatCalendarDate(data.since) : since.toLocaleDateString()} – ${until.toLocaleDateString()}`
+          : "Last 90 days";
+      if (periodEl) {
+        const bits = [rangeText];
+        if (data.since_source === "last_visit") bits.push("since last visit");
+        if (data.pack_filter_label) bits.push(data.pack_filter_label);
+        periodEl.textContent = bits.join(" · ");
+      }
+      if (printMetaEl) {
+        const name = data.patient_name || "Patient";
+        const focus = data.pack_filter_label ? ` · Focus: ${data.pack_filter_label}` : "";
+        printMetaEl.hidden = false;
+        printMetaEl.textContent = `${name} · ${rangeText}${focus} · L5S1 visit summary`;
+      }
+
+      const painCount = Number(data.pain_count ?? 0);
+      if (overviewEl) {
+        const painStatsHTML =
+          painCount > 0
+            ? `
+          <div class="stat"><span>Avg pain</span><strong>${Number(data.avg_pain || 0).toFixed(1)}</strong></div>
+          <div class="stat"><span>Lowest</span><strong>${data.min_pain}</strong></div>
+          <div class="stat"><span>Highest</span><strong>${data.max_pain}</strong></div>
+          `
+            : `<div class="stat stat--wide"><span>Pain readings</span><strong class="stat-muted">No pain readings</strong></div>`;
+        overviewEl.innerHTML = `
+          <div class="stat"><span>Entries</span><strong>${data.count ?? 0}</strong></div>
+          ${painStatsHTML}
+          <div class="stat"><span>Per week</span><strong>${Number(data.entries_per_week || 0).toFixed(1)}</strong></div>
+          <div class="stat"><span>Partner notes</span><strong>${data.observation_count ?? 0}</strong></div>
+        `;
+      }
+
+      // Pain-over-time SVG trend chart (hidden when pain_count == 0)
+      if (trendChartSec && trendChartEl) {
+        const chartHTML =
+          painCount > 0
+            ? renderPainTrendChart(data.daily || [], {
+                tableId: `${idPrefix}-chart-table`,
+              })
+            : "";
+        if (chartHTML) {
+          trendChartSec.hidden = false;
+          trendChartEl.innerHTML = chartHTML;
+        } else {
+          trendChartSec.hidden = true;
+          trendChartEl.innerHTML = "";
+        }
+      }
+
+      // Pain histogram
+      if (histEl) {
+        histEl.innerHTML =
+          painCount > 0
+            ? renderPainHistogram(data.pain_histogram || [])
+            : `<p class="muted empty-inline">No pain readings in this period.</p>`;
+      }
+
+      // Tags in period
+      if (tagsHeadingEl) {
+        tagsHeadingEl.textContent = data.pack_filter_label
+          ? `Tags in period · ${data.pack_filter_label}`
+          : "Tags in period";
+      }
+      if (tagsEl) {
+        const groups = data.tag_groups || [];
+        const counts = data.tag_counts || {};
+        const empty = !groups.length && !Object.keys(counts).length;
+        if (empty && data.pack_filter_label) {
+          tagsEl.innerHTML = `<p class="muted empty-inline">No ${escapeHtml(data.pack_filter_label)} tags in this period. Switch to <strong>All conditions</strong> or tag check-ins with this pack.</p>`;
+        } else {
+          tagsEl.innerHTML = renderGroupedTagCounts(groups, counts);
+        }
+      }
+
+      // Care partner notes
+      if (obsListEl) {
+        const obs = data.observations || [];
+        if (!obs.length) {
+          obsListEl.innerHTML = emptyCoachHTML({
+            kind: "observations",
+            packLabel: data.pack_filter_label,
+            packFilter: data.pack_filter,
+          });
+        } else {
+          obsListEl.innerHTML = obs
+            .map((o) => {
+              const who = o.author_name || "Partner";
+              const notes = (o.short_notes || "").trim();
+              return `
+              <li class="entry-card entry-card--observation" data-pain-band="${painBand(o.pain_level)}">
+                <div class="entry-top">
+                  <time class="entry-when">${escapeHtml(formatWhen(o.created_at))}</time>
+                  ${painBadge(o.pain_level)}
+                  <span class="badge badge-obs">${escapeHtml(who)}</span>
+                </div>
+                ${notes ? `<div class="entry-notes">${escapeHtml(notes)}</div>` : ""}
+                ${o.tags ? renderTagBadges(o.tags) : ""}
+              </li>`;
+            })
+            .join("");
+        }
+      }
+
+      // Timeline with "Showing 40 of N — Show all"
+      renderTimeline(data);
+    } catch (err) {
+      if (seq !== loadSeq) return;
+      lastSummary = null;
+      if (errorEl) {
+        errorEl.hidden = false;
+        errorEl.textContent = err.message || "Could not load summary";
+      }
+      if (bodyEl) bodyEl.hidden = true;
+    }
+  }
+
+  async function saveLastVisit() {
+    if (readOnly) return;
+    const raw = (lastVisitInput?.value || "").trim();
+    visitStatusEl?.classList.remove("error");
+    if (visitStatusEl) visitStatusEl.textContent = "Saving…";
+    try {
+      const isPack = Boolean(activePackFilter && activePackFilter !== "all");
+      if (isPack) {
+        if (!raw) {
+          await clearLastVisit();
+          return;
+        }
+        const data = await api(`/api/auth/last-visits/${encodeURIComponent(activePackFilter)}`, {
+          method: "PUT",
+          body: { date: raw },
+        });
+        if (visitStatusEl) visitStatusEl.textContent = "Condition visit date saved";
+        if (lastSummary) {
+          lastSummary.last_visit_by_pack = data.last_visit_by_pack || {};
+          lastSummary.last_visit_at = data.last_visit_at;
+        }
+      } else {
+        const data = await api("/api/auth/profile", {
+          method: "PATCH",
+          body: { last_visit_at: raw || "" },
+        });
+        if (lastVisitInput) {
+          lastVisitInput.value = data.last_visit_at ? calendarDateInput(data.last_visit_at) : "";
+        }
+        if (visitStatusEl) {
+          visitStatusEl.textContent = raw ? "Last visit date saved" : "Last visit date cleared";
+        }
+        if (lastSummary) {
+          lastSummary.last_visit_at = data.last_visit_at;
+        }
+      }
+      await refresh();
+    } catch (err) {
+      if (visitStatusEl) {
+        visitStatusEl.textContent = err.message || "Could not save";
+        visitStatusEl.classList.add("error");
+      }
+    }
+  }
+
+  async function clearLastVisit() {
+    if (readOnly) return;
+    visitStatusEl?.classList.remove("error");
+    if (visitStatusEl) visitStatusEl.textContent = "Clearing…";
+    try {
+      const isPack = Boolean(activePackFilter && activePackFilter !== "all");
+      if (isPack) {
+        await api(`/api/auth/last-visits/${encodeURIComponent(activePackFilter)}`, {
+          method: "DELETE",
+        });
+        if (visitStatusEl) visitStatusEl.textContent = "Condition visit date cleared";
+      } else {
+        await api("/api/auth/profile", {
+          method: "PATCH",
+          body: { last_visit_at: "" },
+        });
+        if (visitStatusEl) visitStatusEl.textContent = "Last visit date cleared";
+      }
+      if (lastVisitInput) lastVisitInput.value = "";
+      await refresh();
+    } catch (err) {
+      if (visitStatusEl) {
+        visitStatusEl.textContent = err.message || "Could not clear";
+        visitStatusEl.classList.add("error");
+      }
+    }
+  }
+
+  async function shareSummary() {
+    const data = lastSummary;
+    if (!data) return;
+    const since = data.since
+      ? data.since_source === "last_visit"
+        ? formatCalendarDate(data.since)
+        : new Date(data.since).toLocaleDateString()
+      : "—";
+    const until = data.until ? new Date(data.until).toLocaleDateString() : "—";
+    const name = data.patient_name || "Patient";
+    const focus = data.pack_filter_label
+      ? `Focus: ${data.pack_filter_label}`
+      : "Focus: All conditions";
+    const painCount = Number(data.pain_count ?? 0);
+    const painLine =
+      painCount > 0
+        ? `Entries: ${data.count ?? 0} · Pain readings: ${painCount} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.min_pain}–${data.max_pain}`
+        : `Entries: ${data.count ?? 0} · No pain readings`;
+    const lines = [
+      `L5S1 visit summary — ${name}`,
+      `Period: ${since} – ${until}`,
+      focus,
+      painLine,
+      `Partner notes: ${data.observation_count ?? 0}`,
+    ];
+    const groups = data.tag_groups || [];
+    if (groups.length) {
+      lines.push("Tags:");
+      for (const g of groups) {
+        const bits = (g.tags || []).map((t) => `${labelForTag(t.key)} (${t.count})`).join(", ");
+        if (bits) lines.push(`  ${g.label}: ${bits}`);
+      }
+    }
+    const obs = (data.observations || []).slice(0, 8);
+    if (obs.length) {
+      lines.push("Partner notes:");
+      for (const o of obs) {
+        const when = o.created_at ? new Date(o.created_at).toLocaleDateString() : "";
+        lines.push(`  · ${when} ${o.author_name || ""}: ${(o.short_notes || "").trim()}`);
+      }
+    }
+    const text = lines.join("\n");
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `L5S1 summary — ${name}`, text });
+        return;
+      }
+    } catch {
+      /* user cancelled or failed — fall through to clipboard */
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      if (visitStatusEl) {
+        visitStatusEl.classList.remove("error");
+        visitStatusEl.textContent = "Summary copied to clipboard";
+      }
+    } catch {
+      window.prompt("Copy summary:", text);
+    }
+  }
+
+  function load(patientId = null) {
+    if (patientId !== activePatientId) {
+      activePatientId = patientId || null;
+      activePreset = "90";
+      activePackFilter = "all";
+      showAllTimeline = false;
+      if (sinceInput) sinceInput.value = "";
+      if (datesToggleBtn) datesToggleBtn.setAttribute("aria-expanded", "false");
+      if (datesPanelEl) datesPanelEl.hidden = true;
+      if (visitStatusEl) {
+        visitStatusEl.textContent = "";
+        visitStatusEl.classList.remove("error");
+      }
+    }
+    syncPresetUI();
+    return refresh();
+  }
+
+  syncPresetUI();
+  return { load, refresh };
+}
+
+function buildSummaryShellHTML(idPrefix, readOnly) {
+  const datesPanelId = `${escapeAttr(idPrefix)}-dates-panel`;
+  const lastVisitEditorHTML = readOnly
+    ? ""
+    : `
+      <div class="clin-last-visit-block" data-sum="last-visit-editor">
+        <p class="field-hint clin-visit-source" data-sum="last-visit-note"></p>
+        <div class="clin-visit-row">
+          <label class="clin-visit-label">
+            <span data-sum="last-visit-label">Last visit date (default)</span>
+            <input type="date" data-sum="last-visit-input" />
+          </label>
+          <button type="button" class="ghost clin-visit-btn" data-sum="btn-visit-today">Today</button>
+          <button type="button" class="secondary clin-visit-btn" data-sum="btn-visit-save">Save</button>
+          <button type="button" class="ghost clin-visit-btn" data-sum="btn-visit-clear">Clear</button>
+        </div>
+        <p class="status" role="status" data-sum="visit-status"></p>
+      </div>
+    `;
+
+  return `
+    <p class="period-label" data-sum="period-label">Last 90 days</p>
+    <p class="clin-print-meta print-only" data-sum="print-meta" hidden></p>
+
+    <div class="clin-toolbar no-print">
+      <div class="clin-presets" data-sum="presets" role="group" aria-label="Date range">
+        <button type="button" data-preset="last_visit" data-sum="preset-last-visit" title="Since saved last visit date">Last visit</button>
+        <button type="button" data-days="7">7 days</button>
+        <button type="button" data-days="30">30 days</button>
+        <button type="button" data-days="90" class="active">90 days</button>
+      </div>
+      <div class="clin-actions">
+        <button type="button" class="secondary" data-sum="btn-print" title="Print or save as PDF">Print</button>
+        <button type="button" class="secondary" data-sum="btn-share" title="Share summary">Share</button>
+      </div>
+    </div>
+
+    <div class="clin-dates-disclosure no-print">
+      <button type="button" class="when-toggle" data-sum="dates-toggle" aria-expanded="false" aria-controls="${datesPanelId}">
+        <span>Dates</span>
+        <svg class="tag-group-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="when-panel clin-dates-panel" id="${datesPanelId}" data-sum="dates-panel" hidden>
+        ${lastVisitEditorHTML}
+        <label class="clin-custom-since-label">
+          Custom from date
+          <input type="datetime-local" data-sum="since-input" />
+        </label>
+        <button type="button" class="secondary wide" data-sum="btn-custom-refresh">Apply custom range</button>
+      </div>
+    </div>
+
+    <div class="clin-pack-filters no-print" data-sum="pack-filters" role="group" aria-label="Condition focus"></div>
+
+    <p class="status error" role="alert" data-sum="error" hidden></p>
+
+    <div data-sum="body">
+      <div class="section-title clin-first-section"><h3>Overview</h3></div>
+      <div class="summary-grid" data-sum="overview"></div>
+
+      <div data-sum="trend-chart-section" hidden>
+        <div class="section-title"><h3>Pain over time</h3></div>
+        <div class="trend-chart-panel" data-sum="trend-chart"></div>
+      </div>
+
+      <div class="section-title"><h3>Pain distribution</h3></div>
+      <div class="hist-panel" data-sum="histogram"></div>
+
+      <div class="section-title"><h3 data-sum="tags-heading">Tags in period</h3></div>
+      <div class="clin-tags-panel" data-sum="tags"></div>
+
+      <div class="section-title"><h3>Care partner notes</h3></div>
+      <ul class="entry-list clin-obs-list" data-sum="observations"></ul>
+
+      <div class="section-title"><h3>Timeline</h3></div>
+      <ul class="entry-list" data-sum="trend-list"></ul>
+      <div class="timeline-footer" data-sum="timeline-footer" hidden></div>
+    </div>
+  `;
 }
 
 function emptyCoachHTML({ kind, packLabel, packFilter }) {
@@ -316,92 +743,6 @@ function renderGroupedTagCounts(groups, fallbackCounts) {
   return renderTagCountBadges(fallbackCounts || {});
 }
 
-async function saveLastVisit() {
-  const el = document.getElementById("clin-last-visit");
-  const st = document.getElementById("clin-visit-status");
-  const raw = el?.value || "";
-  st?.classList.remove("error");
-  if (st) st.textContent = "Saving…";
-  try {
-    const body = { last_visit_at: raw || "" };
-    const data = await api("/api/auth/profile", { method: "PATCH", body });
-    if (data.last_visit_at) {
-      lastVisitISO = calendarDateInput(data.last_visit_at);
-      if (el) el.value = lastVisitISO;
-    } else {
-      lastVisitISO = null;
-      if (el) el.value = "";
-    }
-    if (st) st.textContent = raw ? "Last visit date saved" : "Last visit date cleared";
-    syncPresetUI();
-    if (activePreset === "last_visit") refreshSummary();
-  } catch (err) {
-    if (st) {
-      st.textContent = err.message || "Could not save";
-      st.classList.add("error");
-    }
-  }
-}
-
-async function shareSummary() {
-  const data = lastSummary;
-  if (!data) return;
-  const since = data.since
-    ? data.since_source === "last_visit"
-      ? formatCalendarDate(data.since)
-      : new Date(data.since).toLocaleDateString()
-    : "—";
-  const until = data.until ? new Date(data.until).toLocaleDateString() : "—";
-  const name = data.patient_name || "Patient";
-  const focus = data.pack_filter_label ? `Focus: ${data.pack_filter_label}` : "Focus: All conditions";
-  const painCount = Number(data.pain_count ?? 0);
-  const painLine = painCount > 0
-    ? `Entries: ${data.count ?? 0} · Pain readings: ${painCount} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.min_pain}–${data.max_pain}`
-    : `Entries: ${data.count ?? 0} · No pain readings`;
-  const lines = [
-    `L5S1 visit summary — ${name}`,
-    `Period: ${since} – ${until}`,
-    focus,
-    painLine,
-    `Partner notes: ${data.observation_count ?? 0}`,
-  ];
-  const groups = data.tag_groups || [];
-  if (groups.length) {
-    lines.push("Tags:");
-    for (const g of groups) {
-      const bits = (g.tags || []).map((t) => `${labelForTag(t.key)} (${t.count})`).join(", ");
-      if (bits) lines.push(`  ${g.label}: ${bits}`);
-    }
-  }
-  const obs = (data.observations || []).slice(0, 8);
-  if (obs.length) {
-    lines.push("Partner notes:");
-    for (const o of obs) {
-      const when = o.created_at ? new Date(o.created_at).toLocaleDateString() : "";
-      lines.push(`  · ${when} ${o.author_name || ""}: ${(o.short_notes || "").trim()}`);
-    }
-  }
-  const text = lines.join("\n");
-  try {
-    if (navigator.share) {
-      await navigator.share({ title: `L5S1 summary — ${name}`, text });
-      return;
-    }
-  } catch {
-    /* user cancelled or failed — fall through to clipboard */
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    const st = document.getElementById("clin-visit-status");
-    if (st) {
-      st.classList.remove("error");
-      st.textContent = "Summary copied to clipboard";
-    }
-  } catch {
-    window.prompt("Copy summary:", text);
-  }
-}
-
 function renderPainHistogram(hist) {
   const max = Math.max(1, ...hist.slice(1, 11));
   const bars = [];
@@ -421,11 +762,6 @@ function renderPainHistogram(hist) {
       </div>`);
   }
   return `<div class="pain-histogram">${bars.join("")}</div>`;
-}
-
-function toDatetimeLocal(d) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function escapeHtml(s) {

@@ -325,18 +325,25 @@
         </div>
         <div id="partner-patients"></div>
         <div id="partner-detail" hidden>
-          <div class="section-title"><h3>Timeline</h3></div>
-          <ul id="partner-logs" class="entry-list"></ul>
-          <p id="obs-readonly-note" class="muted readonly-note" hidden>You have read-only access to this timeline, so you can’t add observations.</p>
-          <div id="obs-composer">
-          <h3>Note for the doctor</h3>
-          <p class="muted">Optional tags use this patient’s condition packs so Summary focus (Heart, UC, …) can include your note.</p>
-          <textarea id="obs-notes" rows="3" placeholder="e.g. Significant limping on the left after ~100 steps today"></textarea>
-          <span class="field-label">Tags</span>
-          <div id="obs-tag-picker" class="tags" role="group" aria-label="Observation tags"></div>
-          <button type="button" id="btn-save-obs" class="primary wide">Save observation</button>
-          <p id="obs-status" class="status" role="status"></p>
+          <div class="partner-subtabs no-print" role="tablist" aria-label="Patient view">
+            <button type="button" class="partner-subtab active" role="tab" aria-selected="true" data-partner-subtab="timeline">Timeline</button>
+            <button type="button" class="partner-subtab" role="tab" aria-selected="false" data-partner-subtab="summary">Visit summary</button>
           </div>
+          <div id="partner-timeline-pane" role="tabpanel">
+            <div class="section-title"><h3>Timeline</h3></div>
+            <ul id="partner-logs" class="entry-list"></ul>
+            <p id="obs-readonly-note" class="muted readonly-note" hidden>You have read-only access to this timeline, so you can’t add observations.</p>
+            <div id="obs-composer">
+              <h3>Note for the doctor</h3>
+              <p class="muted">Optional tags use this patient’s condition packs so Summary focus (Heart, UC, …) can include your note.</p>
+              <textarea id="obs-notes" rows="3" placeholder="e.g. Significant limping on the left after ~100 steps today"></textarea>
+              <span class="field-label">Tags</span>
+              <div id="obs-tag-picker" class="tags" role="group" aria-label="Observation tags"></div>
+              <button type="button" id="btn-save-obs" class="primary wide">Save observation</button>
+              <p id="obs-status" class="status" role="status"></p>
+            </div>
+          </div>
+          <div id="partner-summary-pane" role="tabpanel" hidden></div>
         </div>
         <details id="share-details" class="share-disclosure" open>
           <summary>Share my log</summary>
@@ -361,57 +368,8 @@
           <span class="card-eyebrow">Visit summary</span>
           <h2>Since last appointment</h2>
           <p class="lede no-print">Averages, partner notes, tags, and timeline for the exam room.</p>
-          <p class="period-label" id="clin-period-label">Last 90 days</p>
-          <p class="clin-print-meta print-only" id="clin-print-meta" hidden></p>
         </div>
-
-        <div class="clin-toolbar no-print">
-          <div class="clin-presets" id="clin-presets" role="group" aria-label="Date range">
-            <button type="button" data-preset="last_visit" id="btn-preset-last-visit" title="Since your saved last visit date">Last visit</button>
-            <button type="button" data-days="7">7 days</button>
-            <button type="button" data-days="30">30 days</button>
-            <button type="button" data-days="90" class="active">90 days</button>
-          </div>
-          <div class="clin-actions">
-            <button type="button" class="secondary" id="btn-clin-print" title="Print or save as PDF">Print</button>
-            <button type="button" class="secondary" id="btn-clin-share" title="Share summary">Share</button>
-          </div>
-        </div>
-
-        <div class="clin-visit-row no-print">
-          <label class="clin-visit-label">
-            Last visit date
-            <input id="clin-last-visit" type="date" />
-          </label>
-          <button type="button" class="ghost" id="btn-clin-set-visit-today">Set to today</button>
-          <button type="button" class="ghost" id="btn-clin-save-visit">Save visit date</button>
-        </div>
-        <p id="clin-visit-status" class="status no-print" role="status"></p>
-
-        <label class="no-print">
-          Custom from date
-          <input id="clin-since" type="datetime-local" />
-        </label>
-        <button type="button" id="btn-clin-refresh" class="secondary wide no-print">Apply custom range</button>
-
-        <div class="section-title no-print"><h3>Focus for this visit</h3></div>
-        <p class="muted no-print clin-pack-hint">Choose <strong>Stenosis / spine</strong>, <strong>Heart</strong>, etc. to show only entries (and partner notes) that use tags from that pack — stats, tags, and timeline all filter together.</p>
-        <div class="clin-pack-filters no-print" id="clin-pack-filters" role="group" aria-label="Condition focus"></div>
-
-        <div class="section-title"><h3>Overview</h3></div>
-        <div id="clin-summary" class="summary-grid"></div>
-
-        <div class="section-title"><h3>Pain distribution</h3></div>
-        <div id="clin-histogram" class="hist-panel"></div>
-
-        <div class="section-title"><h3 id="clin-tags-heading">Tags in period</h3></div>
-        <div id="clin-tags" class="clin-tags-panel"></div>
-
-        <div class="section-title" id="clin-obs-title"><h3>Care partner notes</h3></div>
-        <ul id="clin-observations" class="entry-list clin-obs-list"></ul>
-
-        <div class="section-title"><h3>Timeline</h3></div>
-        <ul id="clin-trend" class="entry-list"></ul>
+        <div id="clin-summary-root"></div>
       </section>
 
       <!-- Profile / devices -->

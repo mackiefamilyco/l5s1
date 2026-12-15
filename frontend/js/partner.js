@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { createSummaryView } from "./clinician.js";
 import { appConfirm } from "./dialog.js";
 import {
   autoOpenPatientId,
@@ -13,6 +14,8 @@ import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags
 
 let currentUserId = null;
 let selectedPatientId = null;
+let activeSubtab = "timeline"; // timeline | summary
+let partnerSummaryView = null;
 let patientsCache = [];
 const refreshState = { busy: false };
 const obsSaving = { busy: false };
@@ -26,6 +29,10 @@ let obsEditWhenPicker = null;
 
 export function setPartnerCurrentUser(userId) {
   currentUserId = userId || null;
+  if (!currentUserId) {
+    selectedPatientId = null;
+    activeSubtab = "timeline";
+  }
 }
 
 export function initPartner() {
@@ -48,11 +55,56 @@ export function initPartner() {
   });
   document.getElementById("granted-list")?.addEventListener("click", onGrantedClick);
   document.getElementById("partner-patients")?.addEventListener("click", (e) => {
+    const sumBtn = e.target.closest("[data-patient-summary]");
+    if (sumBtn) {
+      void openPatient(sumBtn.dataset.patientSummary, "summary");
+      return;
+    }
     const btn = e.target.closest("[data-patient]");
-    if (btn) openPatient(btn.dataset.patient);
+    if (btn) void openPatient(btn.dataset.patient, "timeline");
+  });
+  document.querySelector(".partner-subtabs")?.addEventListener("click", (e) => {
+    const tab = e.target.closest("button[data-partner-subtab]");
+    if (!tab) return;
+    setPartnerSubtab(tab.dataset.partnerSubtab);
   });
   document.getElementById("partner-logs")?.addEventListener("click", onPartnerLogsClick);
   wireObsEditSheet();
+}
+
+function ensurePartnerSummaryView() {
+  if (partnerSummaryView) return partnerSummaryView;
+  const pane = document.getElementById("partner-summary-pane");
+  if (!pane) return null;
+  partnerSummaryView = createSummaryView({
+    container: pane,
+    idPrefix: "partner-sum",
+    readOnly: true,
+    onPrint: () => {
+      document.body.classList.add("print-partner-summary");
+      const cleanup = () => document.body.classList.remove("print-partner-summary");
+      window.addEventListener("afterprint", cleanup, { once: true });
+      window.print();
+      setTimeout(cleanup, 1500);
+    },
+  });
+  return partnerSummaryView;
+}
+
+function setPartnerSubtab(next) {
+  activeSubtab = next === "summary" ? "summary" : "timeline";
+  document.querySelectorAll(".partner-subtab").forEach((b) => {
+    const on = b.dataset.partnerSubtab === activeSubtab;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  const tlPane = document.getElementById("partner-timeline-pane");
+  const sumPane = document.getElementById("partner-summary-pane");
+  if (tlPane) tlPane.hidden = activeSubtab !== "timeline";
+  if (sumPane) sumPane.hidden = activeSubtab !== "summary";
+  if (activeSubtab === "summary" && selectedPatientId) {
+    ensurePartnerSummaryView()?.load(selectedPatientId);
+  }
 }
 
 /**
@@ -99,13 +151,16 @@ async function loadPatients() {
         (p) => `
       <div class="patient-chip">
         <span>${label(p)}</span>
-        <button type="button" class="secondary" data-patient="${escapeAttr(p.patient_id)}">${p.patient_id === selectedPatientId ? "Refresh" : "Open"}</button>
+        <div class="patient-chip-actions">
+          <button type="button" class="secondary" data-patient="${escapeAttr(p.patient_id)}">${p.patient_id === selectedPatientId && activeSubtab === "timeline" ? "Refresh" : "Timeline"}</button>
+          <button type="button" class="secondary" data-patient-summary="${escapeAttr(p.patient_id)}">Visit summary</button>
+        </div>
       </div>`
       )
       .join("");
     // Keep the open timeline fresh if the link still exists; otherwise close it.
     if (selectedPatientId && patients.some((p) => p.patient_id === selectedPatientId)) {
-      await openPatient(selectedPatientId);
+      await openPatient(selectedPatientId, activeSubtab);
     } else {
       selectedPatientId = null;
       if (detail) detail.hidden = true;
@@ -172,10 +227,11 @@ async function onGrantedClick(e) {
   }
 }
 
-async function openPatient(id) {
+async function openPatient(id, subtab = activeSubtab) {
   if (selectedPatientId !== id) obsSelectedTags.clear();
   selectedPatientId = id;
   document.getElementById("partner-detail").hidden = false;
+  setPartnerSubtab(subtab);
   const list = document.getElementById("partner-logs");
   const link = patientsCache.find((p) => p.patient_id === id);
   const writable = canWriteObservation(link);

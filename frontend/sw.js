@@ -15,6 +15,7 @@ const PRECACHE = [
   "/js/tag-groups.js",
   "/js/helpers.js",
   "/js/offline-queue.js",
+  "/js/summary-chart.js",
   "/js/dialog.js",
   "/js/notifications.js",
   "/js/push.js",

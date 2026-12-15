@@ -1622,6 +1622,7 @@ button.tag-group-toggle:hover {
   font: inherit;
   font-size: 0.72rem;
   font-weight: 600;
+  min-height: 44px;
   padding: 0.5rem 0.25rem;
   border-radius: var(--radius-pill);
   cursor: pointer;
@@ -1673,6 +1674,38 @@ button.tag-group-toggle:hover {
   margin: 0 0 0.85rem;
 }
 
+.clin-dates-disclosure {
+  margin: 0.6rem 0 0.75rem;
+}
+
+.clin-dates-panel {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.clin-last-visit-block {
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.clin-visit-source {
+  margin: 0 0 0.45rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.clin-visit-btn {
+  min-height: 44px;
+}
+
+.clin-custom-since-label {
+  margin-top: 0;
+}
+
+.clin-first-section {
+  margin-top: 0.85rem;
+}
+
 .clin-pack-btn {
   border: 1.5px solid var(--border);
   background: var(--surface-soft);
@@ -1680,10 +1713,236 @@ button.tag-group-toggle:hover {
   font: inherit;
   font-size: 0.75rem;
   font-weight: 600;
-  padding: 0.4rem 0.7rem;
+  min-height: 44px;
+  padding: 0.45rem 0.75rem;
   border-radius: var(--radius-pill);
   cursor: pointer;
   box-shadow: none;
+}
+
+/* ——— Inline SVG pain trend chart ——— */
+.trend-chart-panel {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.pain-trend-wrap {
+  padding: 0.75rem 0.65rem 0.65rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.pain-trend-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart-band--low {
+  fill: rgba(52, 211, 153, 0.08);
+}
+
+.chart-band--mid {
+  fill: rgba(251, 191, 36, 0.08);
+}
+
+.chart-band--high {
+  fill: rgba(248, 113, 113, 0.08);
+}
+
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.chart-axis {
+  stroke: var(--border-strong);
+  stroke-width: 1.25;
+}
+
+.chart-axis-text {
+  fill: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--font);
+}
+
+.chart-whisker {
+  stroke: var(--border-strong);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.chart-range-dot {
+  fill: var(--muted);
+}
+
+.chart-avg-line {
+  stroke: var(--primary);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart-avg-dot {
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.chart-avg-dot--low { fill: #059669; }
+.chart-avg-dot--mid { fill: #d97706; }
+.chart-avg-dot--high { fill: #dc2626; }
+.chart-avg-dot--none { fill: var(--primary); }
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-top: 0.45rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.chart-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  display: inline-block;
+}
+
+.chart-legend-whisker {
+  width: 2px;
+  height: 11px;
+  background: var(--border-strong);
+  display: inline-block;
+}
+
+.chart-table-toggle {
+  margin-top: 0.55rem;
+  min-height: 44px;
+  font-size: 0.78rem;
+}
+
+.chart-table-wrap {
+  margin-top: 0.5rem;
+  overflow-x: auto;
+}
+
+.chart-table-wrap[hidden] {
+  display: none;
+}
+
+.chart-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.chart-data-table th,
+.chart-data-table td {
+  padding: 0.35rem 0.45rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.chart-data-table th {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ——— Timeline pagination footer ——— */
+.timeline-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.timeline-footer[hidden] {
+  display: none;
+}
+
+.timeline-count-text {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.timeline-toggle-btn {
+  min-height: 44px;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.82rem;
+}
+
+/* ——— Partner view subtabs & patient actions ——— */
+.partner-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  margin: 0.75rem 0 0.65rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+
+.partner-subtab {
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.partner-subtab.active {
+  background: var(--surface);
+  color: var(--primary-ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.patient-chip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.patient-chip-actions button {
+  min-height: 44px;
 }
 
 .clin-pack-btn.active {
@@ -2652,8 +2911,34 @@ button:focus:not(:focus-visible) {
     break-inside: avoid;
   }
 
-  .pain-histogram {
+  .pain-histogram,
+  .pain-trend-wrap {
     break-inside: avoid;
+  }
+
+  .pain-trend-svg {
+    max-width: 100%;
+  }
+
+  body.print-partner-summary #view-clinician {
+    display: none !important;
+  }
+
+  body.print-partner-summary #view-partner {
+    display: block !important;
+    border: none;
+    padding: 0;
+    background: transparent;
+  }
+
+  body.print-partner-summary #partner-patients,
+  body.print-partner-summary #partner-timeline-pane,
+  body.print-partner-summary #share-details {
+    display: none !important;
+  }
+
+  body.print-partner-summary #partner-summary-pane {
+    display: block !important;
   }
 }
 
