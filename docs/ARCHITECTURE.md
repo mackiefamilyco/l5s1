@@ -57,15 +57,16 @@ All routes live under `/api`. Everything except `auth/register|login/*`, `auth/l
 - `POST /api/auth/login/begin`, `POST /api/auth/login/finish`
 - `POST /api/auth/logout`
 - `GET  /api/auth/me`, `PATCH /api/auth/profile`
+- `GET  /api/auth/last-visits`, `GET|PUT|DELETE /api/auth/last-visits/:pack` — per-condition last-visit calendar dates (`YYYY-MM-DD`, stored in nullable `users.last_visit_by_pack` JSON map; falls back to `last_visit_at`)
 - `PATCH|DELETE /api/auth/devices/:credId` — rename / revoke a passkey
 - `GET|POST /api/auth/device-codes`, `DELETE /api/auth/device-codes/:id` — mint, list, revoke device-link codes
 
 ### Health logs
 
-- `POST /api/logs`, `GET /api/logs`
-- `PATCH|DELETE /api/logs/:id`
+- `POST /api/logs`, `GET /api/logs` — `pain_level` 0–10 (`0` = non-pain check-in), optional `created_at` backdating (RFC3339, stored UTC, `>= 2000-01-01`, `<= now + 2m`), optional `client_key` (`[A-Za-z0-9_-]{1,64}`, partial unique index on `(user_id, client_key) WHERE client_key IS NOT NULL`, duplicate POST replays existing row with HTTP 200)
+- `PATCH|DELETE /api/logs/:id` — edit (`pain_level` 0–10, notes, tags, optional `created_at`) / delete own check-ins
 - `GET  /api/logs/export?format=json|csv`
-- `GET  /api/logs/summary` — clinician aggregates (`since`, `since_last_visit=1`, `pack`)
+- `GET  /api/logs/summary` — clinician aggregates (`since`, `since_last_visit=1`, `pack`, `patient_id`). Authorized partners (any `partner_accesses` row, read access sufficient) may pass `patient_id=<id>`. Excludes `pain_level = 0` from pain stats (`avg_pain`, `min_pain`, `max_pain`, `pain_histogram`, `daily`, `worst_day`) while keeping those entries in `count` and `trend`. Includes additive `pain_count`, `daily` (per-UTC-day aggregates), `worst_day`, `last_visit_by_pack`, `effective_last_visit_at`, and `last_visit_source`; `since_last_visit=1` prefers the focused pack's date before falling back to `last_visit_at`.
 
 ### Tags and condition packs
 
@@ -83,7 +84,8 @@ All routes live under `/api`. Everything except `auth/register|login/*`, `auth/l
 - `POST /api/partner/grant` — any signed-in user shares their OWN logs with another account (grantor's role is never changed; two users can each grant the other)
 - `GET  /api/partner/granted`, `DELETE /api/partner/grant/:partnerId` — list / revoke who I shared with
 - `GET  /api/partner/patients/:id/logs`, `GET /api/partner/patients/:id/tags`
-- `POST /api/partner/patients/:id/observations`
+- `POST /api/partner/patients/:id/observations` — add observation (`pain_level` 0–10, optional `created_at` backdating and `client_key` idempotency)
+- `PATCH|DELETE /api/partner/patients/:id/observations/:obsId` — edit or delete an observation (strictly author-only while write access to that patient remains)
 
 ### Admin
 
