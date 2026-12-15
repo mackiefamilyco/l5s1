@@ -25,6 +25,16 @@ const MigrationPartnerRoles = "beta36-restore-patient-roles"
 // admin tags can belong to a condition pack (existing rows remain NULL).
 const MigrationTagsPackKey = "beta36-tags-pack-key"
 
+// MigrationHealthLogClientKey adds the nullable health_logs.client_key column
+// (if not already added by AutoMigrate) and its partial unique index on
+// (user_id, client_key) ignoring NULLs for idempotent offline-queue retries.
+const MigrationHealthLogClientKey = "beta37-health-log-client-key"
+
+// MigrationUserLastVisitByPack adds the nullable users.last_visit_by_pack JSON
+// text column for per-condition last-visit calendar dates (no backfill needed;
+// summary falls back to users.last_visit_at).
+const MigrationUserLastVisitByPack = "beta37-user-last-visit-by-pack"
+
 type oneTimeMigration struct {
 	name string
 	fn   func(tx *gorm.DB) (int64, error)
@@ -33,6 +43,8 @@ type oneTimeMigration struct {
 var oneTimeMigrations = []oneTimeMigration{
 	{name: MigrationPartnerRoles, fn: restorePartnerRoles},
 	{name: MigrationTagsPackKey, fn: ensureTagsPackKeyColumn},
+	{name: MigrationHealthLogClientKey, fn: migrateHealthLogClientKey},
+	{name: MigrationUserLastVisitByPack, fn: migrateUserLastVisitByPack},
 }
 
 // migrationsPending reports whether any one-time migration of this release
@@ -64,6 +76,34 @@ func runOneTimeMigrations(db *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+// migrateUserLastVisitByPack ensures the nullable users.last_visit_by_pack
+// column exists without recreating the table or modifying existing rows.
+func migrateUserLastVisitByPack(tx *gorm.DB) (int64, error) {
+	if !tx.Migrator().HasColumn(&models.User{}, "last_visit_by_pack") {
+		if err := tx.Exec(`ALTER TABLE users ADD COLUMN last_visit_by_pack text`).Error; err != nil {
+			return 0, err
+		}
+	}
+	return 0, nil
+}
+
+// migrateHealthLogClientKey ensures health_logs.client_key and its partial
+// unique index exist without recreating the table or touching existing rows.
+func migrateHealthLogClientKey(tx *gorm.DB) (int64, error) {
+	if !tx.Migrator().HasColumn(&models.HealthLog{}, "client_key") {
+		if err := tx.Exec(`ALTER TABLE health_logs ADD COLUMN client_key text`).Error; err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Exec(`
+CREATE UNIQUE INDEX IF NOT EXISTS idx_health_logs_user_client_key
+ON health_logs (user_id, client_key)
+WHERE client_key IS NOT NULL`).Error; err != nil {
+		return 0, err
+	}
+	return 0, nil
 }
 
 func runOnce(db *gorm.DB, name string, fn func(tx *gorm.DB) (int64, error)) error {

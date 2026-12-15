@@ -87,7 +87,8 @@ export function canWriteObservation(link) {
 
 /**
  * Format plain-text visit summary for Share / Copy, including ALL observations
- * in the selected period (no truncation).
+ * in the selected period (no truncation) and respecting pain_count (pain 0
+ * check-ins are excluded from pain averages/ranges).
  */
 export function buildShareSummaryText(data, labelForTag = (k) => k, locale) {
   if (!data) return "";
@@ -105,11 +106,19 @@ export function buildShareSummaryText(data, labelForTag = (k) => k, locale) {
   const focus = data.pack_filter_label
     ? `Focus: ${data.pack_filter_label}`
     : "Focus: All conditions";
+  const painCount =
+    data.pain_count !== undefined
+      ? Number(data.pain_count || 0)
+      : Number(data.count || 0);
+  const painLine =
+    painCount > 0
+      ? `Entries: ${data.count ?? 0} · Pain readings: ${painCount} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.min_pain}–${data.max_pain}`
+      : `Entries: ${data.count ?? 0} · No pain readings`;
   const lines = [
     `L5S1 visit summary — ${name}`,
     `Period: ${since} – ${until}`,
     focus,
-    `Entries: ${data.count ?? 0} · Avg pain: ${Number(data.avg_pain || 0).toFixed(1)} · Range: ${data.count ? data.min_pain : "—"}–${data.count ? data.max_pain : "—"}`,
+    painLine,
     `Partner notes: ${data.observation_count ?? 0}`,
   ];
   const groups = data.tag_groups || [];
@@ -247,4 +256,100 @@ export function describeRoleChange(who, fromRole, toRole) {
     confirmLabel: `Set ${toRole}`,
     variant: "primary",
   };
+}
+
+/** Severity band for a pain level: 0 -> none, 1-3 -> low, 4-6 -> mid, 7-10 -> high. */
+export function painBand(level) {
+  const n = Number(level);
+  if (!Number.isFinite(n) || n <= 0) return "none";
+  if (n <= 3) return "low";
+  if (n <= 6) return "mid";
+  return "high";
+}
+
+/** Human-readable badge label for a pain level (0 displays as "Check-in"). */
+export function painLabel(level) {
+  const n = Number(level);
+  if (!Number.isFinite(n) || n <= 0) return "Check-in";
+  return `Pain ${n}`;
+}
+
+/** Readout text shown beside the pain tap grid. */
+export function painReadoutText(level) {
+  if (level === null || level === undefined || level === "") return "—";
+  const n = Number(level);
+  if (!Number.isFinite(n) || n < 0 || n > 10) return "—";
+  if (n === 0) return "No pain";
+  return String(n);
+}
+
+/** True when a valid integer pain selection (0..10) has been chosen. */
+export function isValidPainSelection(level) {
+  return typeof level === "number" && Number.isInteger(level) && level >= 0 && level <= 10;
+}
+
+/** Normalize legacy "Pain 0" notification bodies to "Check-in". */
+export function formatNotificationBody(body) {
+  const s = String(body ?? "");
+  return s.replace(/^Pain 0(?=\s|$|\s*·)/, "Check-in");
+}
+
+/**
+ * Format a Date or ISO string as a local `datetime-local` value rounded to the
+ * minute (`YYYY-MM-DDTHH:MM`). Used for `max` and prefilling backdate inputs.
+ */
+export function toLocalDatetimeMinute(value = new Date()) {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * Convert a local `datetime-local` string (`YYYY-MM-DDTHH:MM`) to an RFC3339
+ * UTC timestamp rounded to the minute (`YYYY-MM-DDTHH:MM:00Z`).
+ * Returns null if empty or invalid.
+ */
+export function localDatetimeToUTCISO(raw) {
+  const s = String(raw ?? "").trim();
+  const tIdx = s.indexOf("T");
+  if (tIdx !== 10) return null;
+  const datePart = s.slice(0, 10);
+  const timePart = s.slice(11);
+  const dp = datePart.split("-");
+  const tp = timePart.split(":");
+  if (dp.length !== 3 || (tp.length !== 2 && tp.length !== 3)) return null;
+  if (dp[0].length !== 4 || dp[1].length !== 2 || dp[2].length !== 2) return null;
+  if (tp[0].length !== 2 || tp[1].length !== 2) return null;
+  if (tp.length === 3 && tp[2].length !== 2) return null;
+  const nums = [...dp, ...tp].map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));
+  if (nums.some((n) => Number.isNaN(n))) return null;
+  const [year, month, day, hour, minute] = nums;
+  const d = new Date(year, month - 1, day, hour, minute, 0, 0);
+  if (
+    Number.isNaN(d.getTime()) ||
+    d.getFullYear() !== year ||
+    d.getMonth() !== month - 1 ||
+    d.getDate() !== day ||
+    d.getHours() !== hour ||
+    d.getMinutes() !== minute
+  ) {
+    return null;
+  }
+  return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/**
+ * Whether the signed-in user may edit or delete a partner observation row.
+ * Matches backend rule: must be an observation authored by currentUserId while
+ * the partner link still grants can_write.
+ */
+export function canEditObservation(log, currentUserId, link) {
+  return Boolean(
+    log &&
+      log.is_observation &&
+      currentUserId &&
+      log.author_id === currentUserId &&
+      link &&
+      link.can_write
+  );
 }

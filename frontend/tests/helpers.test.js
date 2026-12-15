@@ -5,18 +5,26 @@ import {
   buildShareSummaryText,
   buildSystemTagPackMap,
   calendarDateInput,
+  canEditObservation,
   canWriteObservation,
   catalogSignature,
   classifyPasskeyError,
   describeRoleChange,
   formatCalendarDate,
+  formatNotificationBody,
   formatPushStatusLine,
+  isValidPainSelection,
+  localDatetimeToUTCISO,
   packLabelForTag,
+  painBand,
+  painLabel,
+  painReadoutText,
   parseModeFromUrl,
   parseModeParam,
   runExclusive,
   sanitizeStoredUsername,
   stripModeQuery,
+  toLocalDatetimeMinute,
 } from "../js/helpers.js";
 
 test("parseModeParam accepts known modes only", () => {
@@ -97,7 +105,7 @@ test("partner helpers", () => {
   assert.equal(canWriteObservation(null), false);
 });
 
-test("buildShareSummaryText includes all period observations beyond 8", () => {
+test("buildShareSummaryText includes all period observations beyond 8 and handles pain_count", () => {
   const observations = Array.from({ length: 12 }, (_, i) => ({
     created_at: `2026-12-${String(i + 1).padStart(2, "0")}T12:00:00Z`,
     author_name: "Jessica",
@@ -111,6 +119,7 @@ test("buildShareSummaryText includes all period observations beyond 8", () => {
       until: "2026-12-15T00:00:00Z",
       pack_filter_label: "Stenosis / spine",
       count: 15,
+      pain_count: 12,
       avg_pain: 4.5,
       min_pain: 2,
       max_pain: 8,
@@ -123,10 +132,21 @@ test("buildShareSummaryText includes all period observations beyond 8", () => {
   );
   assert.match(text, /L5S1 visit summary — Tom/);
   assert.match(text, /Focus: Stenosis \/ spine/);
+  assert.match(text, /Pain readings: 12 · Avg pain: 4\.5 · Range: 2–8/);
   assert.match(text, /General: Left \(5\)/);
   assert.match(text, /Note number 1\b/);
   assert.match(text, /Note number 9\b/);
   assert.match(text, /Note number 12\b/);
+
+  const zeroPain = buildShareSummaryText({
+    patient_name: "Tom",
+    count: 3,
+    pain_count: 0,
+    avg_pain: 0,
+    min_pain: 0,
+    max_pain: 0,
+  });
+  assert.match(zeroPain, /Entries: 3 · No pain readings/);
   assert.equal(buildShareSummaryText(null), "");
 });
 
@@ -198,4 +218,67 @@ test("describeRoleChange marks admin grant/revoke as danger", () => {
   const lateral = describeRoleChange("Jessica", "patient", "partner");
   assert.equal(lateral.variant, "primary");
   assert.match(lateral.title, /partner/i);
+});
+
+test("pain helpers handle 0 as Check-in and classify 1-10 bands", () => {
+  assert.equal(painBand(0), "none");
+  assert.equal(painBand(null), "none");
+  assert.equal(painBand(1), "low");
+  assert.equal(painBand(3), "low");
+  assert.equal(painBand(4), "mid");
+  assert.equal(painBand(6), "mid");
+  assert.equal(painBand(7), "high");
+  assert.equal(painBand(10), "high");
+
+  assert.equal(painLabel(0), "Check-in");
+  assert.equal(painLabel(1), "Pain 1");
+  assert.equal(painLabel(10), "Pain 10");
+
+  assert.equal(painReadoutText(null), "—");
+  assert.equal(painReadoutText(0), "No pain");
+  assert.equal(painReadoutText(5), "5");
+
+  assert.equal(isValidPainSelection(0), true);
+  assert.equal(isValidPainSelection(1), true);
+  assert.equal(isValidPainSelection(10), true);
+  assert.equal(isValidPainSelection(null), false);
+  assert.equal(isValidPainSelection(-1), false);
+  assert.equal(isValidPainSelection(11), false);
+  assert.equal(isValidPainSelection(5.5), false);
+});
+
+test("formatNotificationBody turns legacy Pain 0 into Check-in", () => {
+  assert.equal(formatNotificationBody("Pain 0"), "Check-in");
+  assert.equal(formatNotificationBody("Pain 0 · BP 122/78"), "Check-in · BP 122/78");
+  assert.equal(formatNotificationBody("Check-in · BP 122/78"), "Check-in · BP 122/78");
+  assert.equal(formatNotificationBody("Pain 10 · flare"), "Pain 10 · flare");
+  assert.equal(formatNotificationBody("Pain 4"), "Pain 4");
+});
+
+test("toLocalDatetimeMinute and localDatetimeToUTCISO round to minute and convert local to UTC", () => {
+  const prev = process.env.TZ;
+  process.env.TZ = "America/Phoenix"; // UTC-7 year-round
+  try {
+    assert.equal(toLocalDatetimeMinute("2026-12-15T17:45:59Z"), "2026-12-15T10:45");
+    assert.equal(toLocalDatetimeMinute("nope"), "");
+    assert.equal(localDatetimeToUTCISO("2026-12-15T10:45"), "2026-12-15T17:45:00Z");
+    assert.equal(localDatetimeToUTCISO("2026-12-15T10:45:58"), "2026-12-15T17:45:00Z");
+    assert.equal(localDatetimeToUTCISO(""), null);
+    assert.equal(localDatetimeToUTCISO("2026-02-30T10:00"), null);
+    assert.equal(localDatetimeToUTCISO("not-a-date"), null);
+  } finally {
+    if (prev === undefined) delete process.env.TZ;
+    else process.env.TZ = prev;
+  }
+});
+
+test("canEditObservation allows only own observations with can_write", () => {
+  const ownObs = { is_observation: true, author_id: "u-partner" };
+  const otherObs = { is_observation: true, author_id: "u-other" };
+  const selfLog = { is_observation: false, author_id: "u-partner" };
+  assert.equal(canEditObservation(ownObs, "u-partner", { can_write: true }), true);
+  assert.equal(canEditObservation(ownObs, "u-partner", { can_write: false }), false);
+  assert.equal(canEditObservation(otherObs, "u-partner", { can_write: true }), false);
+  assert.equal(canEditObservation(selfLog, "u-partner", { can_write: true }), false);
+  assert.equal(canEditObservation(ownObs, null, { can_write: true }), false);
 });

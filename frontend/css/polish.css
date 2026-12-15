@@ -40,8 +40,9 @@ button.primary:hover:not(:disabled) {
   background: var(--primary-btn-hover);
 }
 
-/* Native date, number, and select inputs styled consistently in both themes */
+/* Native date, datetime-local, number, and select inputs styled consistently in both themes */
 input[type="date"],
+input[type="datetime-local"],
 input[type="number"],
 select {
   width: 100%;
@@ -58,12 +59,14 @@ select {
 }
 
 input[type="date"]:hover,
+input[type="datetime-local"]:hover,
 input[type="number"]:hover,
 select:hover {
   border-color: var(--border-strong);
 }
 
 input[type="date"]:focus,
+input[type="datetime-local"]:focus,
 input[type="number"]:focus,
 select:focus {
   outline: none;
@@ -194,9 +197,124 @@ textarea::placeholder {
 :root[data-theme="dark"] .pain-readout[data-level="mid"] { color: #fcd34d; }
 :root[data-theme="dark"] .pain-readout[data-level="high"] { color: #fca5a5; }
 
+:root[data-theme="dark"] .pain-badge--none {
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  border-color: var(--border-strong);
+}
 :root[data-theme="dark"] .pain-badge--low { background: var(--success-soft); color: #6ee7b7; }
 :root[data-theme="dark"] .pain-badge--mid { background: var(--warning-soft); color: #fcd34d; }
 :root[data-theme="dark"] .pain-badge--high { background: var(--danger-soft); color: #fca5a5; }
+
+/* Dark theme: pain tap grid buttons (high contrast resting + selected) */
+:root[data-theme="dark"] .pain-btn--low {
+  background: var(--success-soft);
+  border-color: #1d6b56;
+  color: #6ee7b7;
+}
+
+:root[data-theme="dark"] .pain-btn--mid {
+  background: var(--warning-soft);
+  border-color: #785315;
+  color: #fcd34d;
+}
+
+:root[data-theme="dark"] .pain-btn--high {
+  background: var(--danger-soft);
+  border-color: #7a2932;
+  color: #fca5a5;
+}
+
+:root[data-theme="dark"] .pain-btn--low.selected,
+:root[data-theme="dark"] .pain-btn--low[aria-checked="true"] {
+  background: #047857;
+  border-color: #34d399;
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.32);
+}
+
+:root[data-theme="dark"] .pain-btn--mid.selected,
+:root[data-theme="dark"] .pain-btn--mid[aria-checked="true"] {
+  background: #b45309;
+  border-color: #fbbf24;
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.32);
+}
+
+:root[data-theme="dark"] .pain-btn--high.selected,
+:root[data-theme="dark"] .pain-btn--high[aria-checked="true"] {
+  background: #b91c1c;
+  border-color: #f87171;
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.32);
+}
+
+:root[data-theme="dark"] .pain-btn--none {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+:root[data-theme="dark"] .pain-btn--none.selected,
+:root[data-theme="dark"] .pain-btn--none[aria-checked="true"] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.3);
+}
+
+/* Dark theme: offline queue banners & SW update toast */
+:root[data-theme="dark"] .offline-sync-bar {
+  background: var(--warning-soft);
+  border-color: #785315;
+  color: #fcd34d;
+}
+
+:root[data-theme="dark"] .offline-failed-box {
+  background: var(--danger-soft);
+  border-color: #7a2932;
+}
+
+:root[data-theme="dark"] .offline-failed-head {
+  color: #fca5a5;
+}
+
+:root[data-theme="dark"] .offline-failed-item {
+  background: var(--surface);
+  border-color: #5e232a;
+}
+
+:root[data-theme="dark"] .offline-failed-err {
+  color: #fca5a5;
+}
+
+:root[data-theme="dark"] .offline-discard-btn {
+  color: #fca5a5;
+  border-color: #7a2932;
+}
+
+:root[data-theme="dark"] .sw-update-toast {
+  background: #1c2e39;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+
+/* Dark theme: SVG pain trend chart & data table */
+:root[data-theme="dark"] .chart-band--low { fill: rgba(52, 211, 153, 0.12); }
+:root[data-theme="dark"] .chart-band--mid { fill: rgba(251, 191, 36, 0.12); }
+:root[data-theme="dark"] .chart-band--high { fill: rgba(248, 113, 113, 0.12); }
+:root[data-theme="dark"] .chart-grid { stroke: #2c4250; }
+:root[data-theme="dark"] .chart-axis { stroke: #4e6b7c; }
+:root[data-theme="dark"] .chart-axis-text { fill: var(--text-secondary); }
+:root[data-theme="dark"] .chart-whisker { stroke: #7594a6; }
+:root[data-theme="dark"] .chart-range-dot { fill: var(--text-secondary); }
+:root[data-theme="dark"] .chart-avg-line { stroke: #2dd4bf; }
+:root[data-theme="dark"] .chart-avg-dot { stroke: var(--surface-soft); }
+:root[data-theme="dark"] .chart-avg-dot--low { fill: #34d399; }
+:root[data-theme="dark"] .chart-avg-dot--mid { fill: #fbbf24; }
+:root[data-theme="dark"] .chart-avg-dot--high { fill: #f87171; }
+:root[data-theme="dark"] .chart-avg-dot--none { fill: #2dd4bf; }
+:root[data-theme="dark"] .chart-data-table td { color: var(--text); }
 
 :root[data-theme="dark"] .badge.obs-badge,
 :root[data-theme="dark"] .badge.role-partner {
@@ -379,7 +497,18 @@ button.primary {
 }
 
 .auth-tab,
-.admin-tab {
+.admin-tab,
+.partner-subtab {
+  min-height: 44px;
+}
+
+.when-toggle,
+.sw-update-btn,
+.offline-sync-btn,
+.offline-discard-btn,
+.timeline-toggle-btn,
+.chart-table-toggle,
+.clin-visit-btn {
   min-height: 44px;
 }
 
@@ -475,10 +604,34 @@ button.primary {
 }
 
 @media print {
-  .hist-bar-rect {
+  .hist-bar-rect,
+  .hist-bar-fill,
+  .chart-band,
+  .chart-avg-line,
+  .chart-avg-dot {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
+
+  :root[data-theme="dark"] .pain-trend-wrap {
+    background: #f8fafb;
+    border-color: #cbd5e1;
+  }
+
+  :root[data-theme="dark"] .chart-band--low { fill: rgba(52, 211, 153, 0.1); }
+  :root[data-theme="dark"] .chart-band--mid { fill: rgba(251, 191, 36, 0.1); }
+  :root[data-theme="dark"] .chart-band--high { fill: rgba(248, 113, 113, 0.1); }
+  :root[data-theme="dark"] .chart-grid { stroke: #cbd5e1; }
+  :root[data-theme="dark"] .chart-axis { stroke: #64748b; }
+  :root[data-theme="dark"] .chart-axis-text { fill: #334155; }
+  :root[data-theme="dark"] .chart-whisker { stroke: #475569; }
+  :root[data-theme="dark"] .chart-range-dot { fill: #475569; }
+  :root[data-theme="dark"] .chart-avg-line { stroke: #0d9488; }
+  :root[data-theme="dark"] .chart-avg-dot { stroke: #ffffff; }
+  :root[data-theme="dark"] .chart-avg-dot--low { fill: #047857; }
+  :root[data-theme="dark"] .chart-avg-dot--mid { fill: #b45309; }
+  :root[data-theme="dark"] .chart-avg-dot--high { fill: #b91c1c; }
+  :root[data-theme="dark"] .chart-data-table td { color: #111111; }
 }
 
 /* ——— Discoverable sign-in + username fallback ——— */

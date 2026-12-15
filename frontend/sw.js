@@ -18,6 +18,8 @@ const PRECACHE = [
   "/js/tags.js",
   "/js/tag-groups.js",
   "/js/helpers.js",
+  "/js/offline-queue.js",
+  "/js/summary-chart.js",
   "/js/dialog.js",
   "/js/notifications.js",
   "/js/push.js",
@@ -29,9 +31,13 @@ const PRECACHE = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting())
-  );
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)));
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {

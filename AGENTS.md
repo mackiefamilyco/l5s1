@@ -54,13 +54,15 @@ Image tags published on beta cut: `v0.0.1-beta.N`, `latest`, `dev` (alias of new
 
 ## Frontend notes
 
-- Any new file under `frontend/js/` or `frontend/css/` must be added to the `PRECACHE` list in `frontend/sw.js`, and the `CACHE` name bumped whenever served files change (currently `l5s1-v32-beta36-polish`).
-- Keep DOM-free logic in `helpers.js` / `tag-groups.js` / `theme.js` / `a11y.js` so it can be tested with `node --test`.
-- Theme preference (`l5s1-theme`: `auto` | `light` | `dark`) is applied pre-paint by external `/js/theme-init.js` (no inline `<script>` or inline `style=` attributes to stay CSP-clean); dark/a11y overrides live in `frontend/css/polish.css`.
+- Any new file under `frontend/js/` or `frontend/css/` must be added to the `PRECACHE` list in `frontend/sw.js`, and the `CACHE` name bumped whenever served files change (currently `l5s1-v32-beta36-polish`). `sw.js` waits for `SKIP_WAITING` from `register-sw.js` (no automatic `skipWaiting()` on install) so users see an **Update available — Reload** toast.
+- Keep DOM-free logic in `helpers.js` / `tag-groups.js` / `theme.js` / `a11y.js` / `offline-queue.js` / `summary-chart.js` so it can be tested with `node --test`.
+- Keep all HTML/JS CSP-safe: no inline `<script>`, no inline `style="..."` attributes or `<style>` blocks (use CSS classes and SVG presentation attributes). Theme preference (`l5s1-theme`: `auto` | `light` | `dark`) is applied pre-paint by external `/js/theme-init.js`; dark/a11y overrides live in `frontend/css/polish.css`.
 - Sign-in defaults to discoverable passkey auth (`/api/auth/login/discoverable/{begin,finish}`) with username fallback prefilled from `localStorage` (`l5s1-last-username`, username only, never tokens).
 - `users.enabled_packs`: empty = never set (default stenosis), `none` = explicitly no optional packs. Use `packs.ResolveEnabled` / `packs.StorageValue`, never compare to `""` in handlers.
 - `tags.pack_key`: nullable optional pack key for custom tags (`NULL` = unassigned / "More"); migrated via `beta36-tags-pack-key` in `migration_state`.
-- `last_visit_at` is a calendar date (UTC midnight): format with UTC fields (`calendarDateInput`).
+- `last_visit_at` is a calendar date (UTC midnight): format with UTC fields (`calendarDateInput`). Per-condition dates live in nullable `users.last_visit_by_pack` (JSON map `pack -> YYYY-MM-DD`, managed via `/api/auth/last-visits/:pack`, migrated via `beta37-user-last-visit-by-pack`).
+- `pain_level` accepts `0..10` (`0` = non-pain check-in, displayed as **Check-in** in UI and excluded from pain statistics/histograms/daily averages/worst day while kept in entry counts and timeline).
+- Offline-queue idempotency uses nullable `health_logs.client_key` (`[A-Za-z0-9_-]{1,64}`) with partial unique index `idx_health_logs_user_client_key` on `(user_id, client_key) WHERE client_key IS NOT NULL` (migrated via `beta37-health-log-client-key`); repeat POSTs return HTTP `200` with the existing row. Client queue state lives under `l5s1.offlineQueue.v1` in `localStorage`, scoped per `user_id`.
 
 ## Version display
 

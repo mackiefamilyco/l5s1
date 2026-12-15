@@ -1,12 +1,24 @@
 import { activateModal, prefersReducedMotion } from "./a11y.js";
 import { api } from "./api.js";
 import { appConfirm } from "./dialog.js";
-import { catalogSignature, runExclusive } from "./helpers.js";
+import {
+  catalogSignature,
+  isValidPainSelection,
+  localDatetimeToUTCISO,
+  painBand,
+  painLabel,
+  painReadoutText,
+  runExclusive,
+  toLocalDatetimeMinute,
+} from "./helpers.js";
+import { createOfflineQueue } from "./offline-queue.js";
 import { countSelected, headerText, isCollapsible, startsExpanded } from "./tag-groups.js";
 import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags.js";
 
 const selectedTags = new Set();
 const editSelectedTags = new Set();
+let currentUserId = null;
+let onAuthRequiredCb = null;
 let editingLogId = null;
 let openSwipeEl = null;
 let renderedSig = ""; // signature of the catalog currently drawn in #tag-picker
@@ -15,30 +27,220 @@ const saveState = { busy: false };
 const editSaveState = { busy: false };
 const deleting = new Set();
 let releaseEditModal = null;
+let mainPainPicker = null;
+let editPainPicker = null;
+let mainWhenPicker = null;
+let editWhenPicker = null;
+let offlineTriggersWired = false;
+
+const offlineQueue = createOfflineQueue({
+  isOnline: () => (typeof navigator === "undefined" ? true : navigator.onLine !== false),
+});
+
+export function setPatientCurrentUser(userId, opts = {}) {
+  currentUserId = userId || null;
+  if (typeof opts.onAuthRequired === "function") {
+    onAuthRequiredCb = opts.onAuthRequired;
+  }
+  renderOfflineQueueUI();
+}
 
 const SWIPE_THRESHOLD = 72;
 const SWIPE_MAX = 96;
 
-function painLevelAttr(n) {
-  if (n <= 3) return "low";
-  if (n <= 6) return "mid";
-  return "high";
+/**
+ * Wire a pain tap-grid radiogroup container (buttons with data-pain="0".."10").
+ * Supports pointer clicks and keyboard arrow/Home/End navigation.
+ */
+export function createPainPicker(container, readout) {
+  let selected = null;
+
+  function render() {
+    if (!container) return;
+    container.querySelectorAll("button[data-pain]").forEach((btn) => {
+      const val = Number(btn.dataset.pain);
+      const isOn = selected !== null && val === selected;
+      btn.setAttribute("aria-checked", isOn ? "true" : "false");
+      btn.classList.toggle("selected", isOn);
+    });
+    if (readout) {
+      readout.textContent = painReadoutText(selected);
+      readout.dataset.level = selected === null ? "none" : painBand(selected);
+    }
+  }
+
+  function setValue(next) {
+    if (next === null || next === undefined || next === "") {
+      selected = null;
+    } else {
+      const n = Number(next);
+      selected = isValidPainSelection(n) ? n : null;
+    }
+    render();
+  }
+
+  function getValue() {
+    return selected;
+  }
+
+  if (container && !container.dataset.painWired) {
+    container.dataset.painWired = "1";
+    container.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-pain]");
+      if (!btn || !container.contains(btn)) return;
+      setValue(Number(btn.dataset.pain));
+    });
+    container.addEventListener("keydown", (e) => {
+      const btn = e.target.closest("button[data-pain]");
+      if (!btn || !container.contains(btn)) return;
+      const buttons = [...container.querySelectorAll("button[data-pain]")];
+      const idx = buttons.indexOf(btn);
+      if (idx === -1) return;
+      let nextIdx = -1;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        nextIdx = (idx + 1) % buttons.length;
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        nextIdx = (idx - 1 + buttons.length) % buttons.length;
+      } else if (e.key === "Home") {
+        nextIdx = 0;
+      } else if (e.key === "End") {
+        nextIdx = buttons.length - 1;
+      } else {
+        return;
+      }
+      e.preventDefault();
+      const target = buttons[nextIdx];
+      target.focus();
+      setValue(Number(target.dataset.pain));
+    });
+  }
+
+  render();
+  return { getValue, setValue };
 }
 
-function syncPainUI(slider, painValue) {
-  if (!slider || !painValue) return;
-  const n = Number(slider.value);
-  painValue.textContent = String(n);
-  painValue.dataset.level = painLevelAttr(n);
-  slider.setAttribute("aria-valuenow", String(n));
+/**
+ * Wire a collapsible "When" datetime-local control for create or edit forms.
+ * Keeps `created_at` omitted unless the user actively chooses a different time.
+ */
+export function createWhenPicker({
+  toggleBtn,
+  labelEl,
+  panelEl,
+  inputEl,
+  resetBtn,
+  mode = "create",
+}) {
+  let originalLocal = "";
+  let originalISO = "";
+  let dirty = false;
+
+  function setExpanded(open) {
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (panelEl) panelEl.hidden = !open;
+    if (open && inputEl) {
+      inputEl.max = toLocalDatetimeMinute(new Date());
+    }
+  }
+
+  function updateLabel() {
+    if (!labelEl) return;
+    if (mode === "create") {
+      if (!dirty || !inputEl?.value) {
+        labelEl.textContent = "When: Now";
+        return;
+      }
+      const utc = localDatetimeToUTCISO(inputEl.value);
+      labelEl.textContent = utc ? `When: ${formatWhen(utc)}` : "When: Now";
+      return;
+    }
+    if (!dirty) {
+      labelEl.textContent = originalISO ? `When: ${formatWhen(originalISO)}` : "When: Now";
+      return;
+    }
+    const utc = localDatetimeToUTCISO(inputEl?.value || "");
+    labelEl.textContent = utc ? `When: ${formatWhen(utc)}` : "When: Custom";
+  }
+
+  function reset() {
+    dirty = false;
+    if (inputEl) {
+      inputEl.value = mode === "edit" ? originalLocal : "";
+      inputEl.max = toLocalDatetimeMinute(new Date());
+    }
+    setExpanded(false);
+    updateLabel();
+  }
+
+  function setOriginal(iso) {
+    originalISO = iso || "";
+    originalLocal = iso ? toLocalDatetimeMinute(iso) : "";
+    dirty = false;
+    if (inputEl) {
+      inputEl.value = originalLocal;
+      inputEl.max = toLocalDatetimeMinute(new Date());
+    }
+    setExpanded(false);
+    updateLabel();
+  }
+
+  /** Returns RFC3339 UTC string if changed, null if untouched, or { invalid: true } if dirty & unparseable. */
+  function getChangedUTC() {
+    if (!dirty) return null;
+    const raw = inputEl?.value || "";
+    if (!raw) {
+      return mode === "create" ? null : { invalid: true };
+    }
+    const utc = localDatetimeToUTCISO(raw);
+    if (!utc) return { invalid: true };
+    return utc;
+  }
+
+  if (toggleBtn && !toggleBtn.dataset.whenWired) {
+    toggleBtn.dataset.whenWired = "1";
+    toggleBtn.addEventListener("click", () => {
+      const open = toggleBtn.getAttribute("aria-expanded") !== "true";
+      setExpanded(open);
+    });
+  }
+  if (inputEl && !inputEl.dataset.whenWired) {
+    inputEl.dataset.whenWired = "1";
+    const onInput = () => {
+      if (mode === "create") {
+        dirty = Boolean(inputEl.value);
+      } else {
+        dirty = inputEl.value !== originalLocal;
+      }
+      updateLabel();
+    };
+    inputEl.addEventListener("input", onInput);
+    inputEl.addEventListener("change", onInput);
+  }
+  if (resetBtn && !resetBtn.dataset.whenWired) {
+    resetBtn.dataset.whenWired = "1";
+    resetBtn.addEventListener("click", () => {
+      dirty = false;
+      if (inputEl) inputEl.value = mode === "edit" ? originalLocal : "";
+      updateLabel();
+    });
+  }
+
+  updateLabel();
+  return { reset, setOriginal, getChangedUTC, setExpanded };
 }
 
 export function initPatient() {
-  const slider = document.getElementById("pain-slider");
-  const painValue = document.getElementById("pain-value");
-  syncPainUI(slider, painValue);
-  slider?.addEventListener("input", () => {
-    syncPainUI(slider, painValue);
+  mainPainPicker = createPainPicker(
+    document.getElementById("pain-picker"),
+    document.getElementById("pain-value")
+  );
+  mainWhenPicker = createWhenPicker({
+    toggleBtn: document.getElementById("btn-log-when-toggle"),
+    labelEl: document.getElementById("log-when-label"),
+    panelEl: document.getElementById("log-when-panel"),
+    inputEl: document.getElementById("log-created-at"),
+    resetBtn: document.getElementById("btn-log-when-now"),
+    mode: "create",
   });
 
   document.getElementById("tag-picker")?.addEventListener("click", (e) => {
@@ -64,8 +266,123 @@ export function initPatient() {
   });
 
   document.getElementById("btn-save-log")?.addEventListener("click", saveLog);
+  document.getElementById("btn-sync-now")?.addEventListener("click", () => {
+    void syncOfflineQueue({ manual: true });
+  });
+  document.getElementById("offline-failed-list")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-discard-key]");
+    if (!btn || !currentUserId) return;
+    offlineQueue.discardFailed(currentUserId, btn.dataset.discardKey);
+    renderOfflineQueueUI();
+  });
+  wireOfflineFlushTriggers();
+  renderOfflineQueueUI();
   wireLogListGestures();
   wireEditSheet();
+}
+
+function wireOfflineFlushTriggers() {
+  if (offlineTriggersWired) return;
+  offlineTriggersWired = true;
+  window.addEventListener("online", () => {
+    if (currentUserId) void syncOfflineQueue();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && currentUserId) {
+      void syncOfflineQueue();
+    }
+  });
+}
+
+function renderOfflineQueueUI({ authPrompt = false } = {}) {
+  const bar = document.getElementById("offline-sync-bar");
+  const barText = document.getElementById("offline-sync-text");
+  const failedBox = document.getElementById("offline-failed-box");
+  const failedList = document.getElementById("offline-failed-list");
+
+  const pending = currentUserId ? offlineQueue.listPending(currentUserId) : [];
+  const failed = currentUserId ? offlineQueue.listFailed(currentUserId) : [];
+
+  if (bar && barText) {
+    if (!pending.length) {
+      bar.hidden = true;
+      barText.textContent = "";
+    } else {
+      bar.hidden = false;
+      const noun = pending.length === 1 ? "entry" : "entries";
+      barText.textContent = authPrompt
+        ? `${pending.length} ${noun} waiting to sync — sign in required`
+        : `${pending.length} ${noun} waiting to sync`;
+    }
+  }
+
+  if (failedBox && failedList) {
+    if (!failed.length) {
+      failedBox.hidden = true;
+      failedList.innerHTML = "";
+    } else {
+      failedBox.hidden = false;
+      failedList.innerHTML = failed
+        .map((item) => {
+          const p = item.payload || {};
+          const when = p.created_at ? formatWhen(p.created_at) : "";
+          const badge = painLabel(p.pain_level);
+          const snippet = (p.short_notes || "").trim();
+          const summary = [when, badge, snippet].filter(Boolean).join(" · ");
+          return `<li class="offline-failed-item">
+            <div class="offline-failed-info">
+              <div class="offline-failed-meta">${escapeHtml(summary || "Queued entry")}</div>
+              <div class="offline-failed-err">${escapeHtml(item.error || "Could not sync")}</div>
+            </div>
+            <button type="button" class="ghost offline-discard-btn" data-discard-key="${escapeAttr(item.client_key)}" aria-label="Discard failed entry">Discard</button>
+          </li>`;
+        })
+        .join("");
+    }
+  }
+}
+
+export async function syncOfflineQueue({ manual = false } = {}) {
+  if (!currentUserId) {
+    renderOfflineQueueUI();
+    return { synced: 0, remaining: 0, authRequired: false };
+  }
+  const syncBtn = document.getElementById("btn-sync-now");
+  const idleLabel = syncBtn ? syncBtn.textContent : "Sync now";
+  if (syncBtn && manual) {
+    syncBtn.disabled = true;
+    syncBtn.textContent = "Syncing…";
+  }
+  try {
+    const res = await offlineQueue.flush(currentUserId);
+    renderOfflineQueueUI({ authPrompt: res.authRequired });
+    const status = document.getElementById("log-status");
+    if (res.authRequired) {
+      if (status) {
+        status.textContent = "Session expired — sign in to sync waiting entries.";
+        status.classList.add("error");
+      }
+      if (typeof onAuthRequiredCb === "function") {
+        onAuthRequiredCb("Your session expired. Sign in to sync waiting entries.");
+      }
+    } else if (res.synced > 0) {
+      if (status) {
+        const noun = res.synced === 1 ? "entry" : "entries";
+        status.textContent = `Synced ${res.synced} queued ${noun}`;
+        status.classList.remove("error");
+      }
+      await refreshLogs();
+    } else if (manual && res.remaining > 0 && status) {
+      status.textContent = "Still offline — entries remain queued.";
+      status.classList.add("error");
+    }
+    return res;
+  } finally {
+    if (syncBtn && manual) {
+      syncBtn.disabled = false;
+      syncBtn.textContent = idleLabel;
+    }
+  }
 }
 
 /**
@@ -113,12 +430,15 @@ function pruneSelection(data) {
 /** Explicit reset (sign-out): forget the in-progress entry. */
 export function resetPatientForm() {
   selectedTags.clear();
+  mainPainPicker?.setValue(null);
+  mainWhenPicker?.reset();
   renderedSig = "";
   loadSeq++;
   const picker = document.getElementById("tag-picker");
   if (picker) picker.innerHTML = "";
   const notes = document.getElementById("log-notes");
   if (notes) notes.value = "";
+  renderOfflineQueueUI();
 }
 
 /**
@@ -225,9 +545,34 @@ function tagChipButton(key, label, isSelected) {
   return `<button type="button"${sel} aria-pressed="${pressed}" data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
 }
 
+function clearEntryDraft() {
+  mainPainPicker?.setValue(null);
+  mainWhenPicker?.reset();
+  const notes = document.getElementById("log-notes");
+  if (notes) notes.value = "";
+  selectedTags.clear();
+  document.querySelectorAll("#tag-picker button.selected").forEach((b) => {
+    b.classList.remove("selected");
+    b.setAttribute("aria-pressed", "false");
+  });
+  document.querySelectorAll("#tag-picker .tag-group--collapsible").forEach((g) => updateGroupCount(g, selectedTags));
+}
+
 async function saveLog() {
   const btn = document.getElementById("btn-save-log");
   const status = document.getElementById("log-status");
+  const painLevel = mainPainPicker ? mainPainPicker.getValue() : null;
+  if (!isValidPainSelection(painLevel)) {
+    status.textContent = "Choose a pain level (1–10) or \"No pain / not about pain\" first.";
+    status.classList.add("error");
+    return;
+  }
+  const changedWhen = mainWhenPicker ? mainWhenPicker.getChangedUTC() : null;
+  if (changedWhen && typeof changedWhen === "object" && changedWhen.invalid) {
+    status.textContent = "Enter a valid date and time, or tap \"Use now\".";
+    status.classList.add("error");
+    return;
+  }
   await runExclusive(saveState, async () => {
     const idleLabel = btn ? btn.textContent : "";
     if (btn) {
@@ -237,25 +582,27 @@ async function saveLog() {
     status.textContent = "Saving…";
     status.classList.remove("error");
     try {
-      await api("/api/logs", {
-        method: "POST",
-        body: {
-          pain_level: Number(document.getElementById("pain-slider").value),
-          short_notes: document.getElementById("log-notes").value,
-          tags: [...selectedTags].join(","),
-        },
+      const res = await offlineQueue.submitOrQueue({
+        userId: currentUserId,
+        painLevel,
+        shortNotes: document.getElementById("log-notes").value,
+        tags: [...selectedTags].join(","),
+        createdAt: typeof changedWhen === "string" && changedWhen ? changedWhen : undefined,
       });
-      status.textContent = "Saved";
-      document.getElementById("log-notes").value = "";
-      selectedTags.clear();
-      document.querySelectorAll("#tag-picker button.selected").forEach((b) => {
-        b.classList.remove("selected");
-        b.setAttribute("aria-pressed", "false");
-      });
-      document.querySelectorAll("#tag-picker .tag-group--collapsible").forEach((g) => updateGroupCount(g, selectedTags));
-      await refreshLogs();
+      if (res.outcome === "saved") {
+        status.textContent = "Saved";
+        clearEntryDraft();
+        await refreshLogs();
+      } else if (res.outcome === "queued") {
+        status.textContent = "Saved offline — waiting to sync";
+        clearEntryDraft();
+        renderOfflineQueueUI();
+      } else {
+        status.textContent = res.error || "Could not save";
+        status.classList.add("error");
+      }
     } catch (err) {
-      status.textContent = err.message;
+      status.textContent = err.message || "Could not save";
       status.classList.add("error");
     } finally {
       if (btn) {
@@ -286,7 +633,7 @@ export async function refreshLogs() {
 
 export function renderEntryCard(l) {
   const pain = Number(l.pain_level) || 0;
-  const band = painLevelAttr(pain);
+  const band = painBand(pain);
   const notes = (l.short_notes || "").trim();
   const id = l.id;
   const swipable = !l.is_observation;
@@ -542,10 +889,18 @@ function wireEditSheet() {
   if (!sheet || sheet.dataset.wired) return;
   sheet.dataset.wired = "1";
 
-  const editSlider = document.getElementById("edit-pain-slider");
-  const editPain = document.getElementById("edit-pain-value");
-  syncPainUI(editSlider, editPain);
-  editSlider?.addEventListener("input", () => syncPainUI(editSlider, editPain));
+  editPainPicker = createPainPicker(
+    document.getElementById("edit-pain-picker"),
+    document.getElementById("edit-pain-value")
+  );
+  editWhenPicker = createWhenPicker({
+    toggleBtn: document.getElementById("btn-edit-when-toggle"),
+    labelEl: document.getElementById("edit-when-label"),
+    panelEl: document.getElementById("edit-when-panel"),
+    inputEl: document.getElementById("edit-created-at"),
+    resetBtn: document.getElementById("btn-edit-when-reset"),
+    mode: "edit",
+  });
 
   document.getElementById("edit-tag-picker")?.addEventListener("click", (e) => {
     if (toggleTagGroup(e.target)) return;
@@ -586,12 +941,9 @@ async function openEditSheet(log) {
   const when = document.getElementById("entry-edit-when");
   if (when) when.textContent = log.created_at ? formatWhen(log.created_at) : "";
 
-  const slider = document.getElementById("edit-pain-slider");
-  const painValue = document.getElementById("edit-pain-value");
-  if (slider) {
-    slider.value = String(log.pain_level || 5);
-    syncPainUI(slider, painValue);
-  }
+  const initialPain = log.pain_level != null ? Number(log.pain_level) : null;
+  editPainPicker?.setValue(initialPain);
+  editWhenPicker?.setOriginal(log.created_at || "");
   const notes = document.getElementById("edit-log-notes");
   if (notes) notes.value = log.short_notes || "";
 
@@ -613,9 +965,13 @@ async function openEditSheet(log) {
     document.body.classList.add("dialog-open");
     releaseEditModal?.({ restoreFocus: false });
     const panel = sheet.querySelector(".entry-edit-panel") || sheet;
+    const initialPainBtn =
+      panel.querySelector('#edit-pain-picker button[aria-checked="true"]') ||
+      panel.querySelector("#edit-pain-picker button[data-pain]") ||
+      notes;
     releaseEditModal = activateModal(panel, {
       onEscape: closeEditSheet,
-      initialFocus: slider,
+      initialFocus: initialPainBtn,
     });
   }
 }
@@ -655,6 +1011,22 @@ async function doSaveEditSheet() {
   if (!editingLogId) return;
   const st = document.getElementById("entry-edit-status");
   const btn = document.getElementById("btn-entry-edit-save");
+  const painLevel = editPainPicker ? editPainPicker.getValue() : null;
+  if (!isValidPainSelection(painLevel)) {
+    if (st) {
+      st.textContent = "Choose a pain level (1–10) or \"No pain / not about pain\" first.";
+      st.classList.add("error");
+    }
+    return;
+  }
+  const changedWhen = editWhenPicker ? editWhenPicker.getChangedUTC() : null;
+  if (changedWhen && typeof changedWhen === "object" && changedWhen.invalid) {
+    if (st) {
+      st.textContent = "Enter a valid date and time, or tap \"Keep original time\".";
+      st.classList.add("error");
+    }
+    return;
+  }
   st?.classList.remove("error");
   if (st) st.textContent = "Saving…";
   const idleLabel = btn ? btn.textContent : "";
@@ -663,13 +1035,17 @@ async function doSaveEditSheet() {
     btn.textContent = "Saving…";
   }
   try {
+    const body = {
+      pain_level: painLevel,
+      short_notes: document.getElementById("edit-log-notes")?.value || "",
+      tags: [...editSelectedTags].join(","),
+    };
+    if (typeof changedWhen === "string" && changedWhen) {
+      body.created_at = changedWhen;
+    }
     await api(`/api/logs/${encodeURIComponent(editingLogId)}`, {
       method: "PATCH",
-      body: {
-        pain_level: Number(document.getElementById("edit-pain-slider")?.value || 5),
-        short_notes: document.getElementById("edit-log-notes")?.value || "",
-        tags: [...editSelectedTags].join(","),
-      },
+      body,
     });
     closeEditSheet();
     await refreshLogs();
