@@ -342,9 +342,21 @@ func (h *HealthHandler) ListLogs(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"logs": logs})
 }
 
+// DailyPainStat aggregates entries for one UTC calendar day (YYYY-MM-DD).
+// AvgPain, MinPain, and MaxPain exclude pain_level 0 and are nil when PainCount == 0.
+type DailyPainStat struct {
+	Date      string   `json:"date"`
+	Count     int      `json:"count"`
+	PainCount int      `json:"pain_count"`
+	AvgPain   *float64 `json:"avg_pain"`
+	MinPain   *int     `json:"min_pain"`
+	MaxPain   *int     `json:"max_pain"`
+}
+
 // Summary computes clinician-style aggregates since a date (default 90d).
 // GET /api/logs/summary?since=&since_last_visit=1&pack=&patient_id=
 // pack= filters to entries that include any tag from that condition pack (e.g. heart).
+// Partners with a partner_access row for patient_id may fetch that patient's summary.
 func (h *HealthHandler) Summary(c *gin.Context) {
 	userID := c.GetString(middleware.ContextUserID)
 	subjectID := userID
@@ -352,31 +364,22 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		subjectID = pid
 		role := c.GetString(middleware.ContextRole)
 		if subjectID != userID && role != models.RoleAdmin {
-			c.JSON(http.StatusForbidden, gin.H{"error": "use partner endpoints for other patients"})
-			return
+			var n int64
+			if err := h.DB.Model(&models.PartnerAccess{}).
+				Where("partner_id = ? AND patient_id = ?", userID, subjectID).
+				Count(&n).Error; err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "access check failed"})
+				return
+			}
+			if n == 0 {
+				c.JSON(http.StatusForbidden, gin.H{"error": "no access to this patient"})
+				return
+			}
 		}
 	}
 
-	var subject models.User
-	_ = h.DB.Select("id", "username", "display_name", "enabled_packs", "last_visit_at").
-		First(&subject, "id = ?", subjectID)
-
-	since := time.Now().UTC().AddDate(0, 0, -90)
-	sinceSource := "default_90d"
-	if s := c.Query("since"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			since = t.UTC()
-			sinceSource = "query"
-		}
-	} else if c.Query("since_last_visit") == "1" && subject.LastVisitAt != nil {
-		since = subject.LastVisitAt.UTC()
-		sinceSource = "last_visit"
-	}
-
-	until := time.Now().UTC()
-	enabled := packs.ResolveEnabled(subject.EnabledPacks)
-
-	// Specialty / pack filter (cardiologist → heart, etc.)
+	// Specialty / pack filter (cardiologist → heart, etc.) — validated before
+	// resolving since_last_visit so a pack-specific last-visit date can be used.
 	packFilter := strings.ToLower(strings.TrimSpace(c.Query("pack")))
 	if packFilter == "all" {
 		packFilter = ""
@@ -393,6 +396,43 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		packKeys = packs.TagKeysForPack(packFilter)
 		packFilterLabel = p.Label
 	}
+
+	var subject models.User
+	_ = h.DB.Select("id", "username", "display_name", "enabled_packs", "last_visit_at", "last_visit_by_pack").
+		First(&subject, "id = ?", subjectID)
+
+	lastVisitByPack := models.ParseLastVisitByPack(subject.LastVisitByPack)
+	var effectiveLastVisit *time.Time
+	lastVisitSource := "none"
+	if packFilter != "" {
+		if rawDate, ok := lastVisitByPack[packFilter]; ok && rawDate != "" {
+			if t, err := parseLastVisit(rawDate); err == nil {
+				utc := t.UTC()
+				effectiveLastVisit = &utc
+				lastVisitSource = "pack"
+			}
+		}
+	}
+	if effectiveLastVisit == nil && subject.LastVisitAt != nil {
+		utc := subject.LastVisitAt.UTC()
+		effectiveLastVisit = &utc
+		lastVisitSource = "default"
+	}
+
+	since := time.Now().UTC().AddDate(0, 0, -90)
+	sinceSource := "default_90d"
+	if s := c.Query("since"); s != "" {
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			since = t.UTC()
+			sinceSource = "query"
+		}
+	} else if c.Query("since_last_visit") == "1" && effectiveLastVisit != nil {
+		since = effectiveLastVisit.UTC()
+		sinceSource = "last_visit"
+	}
+
+	until := time.Now().UTC()
+	enabled := packs.ResolveEnabled(subject.EnabledPacks)
 
 	// Summary focus chips: all condition packs (not only currently enabled),
 	// so a visit can still filter to Heart/UC history even if that pack is off for check-in.
@@ -474,19 +514,23 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	}
 
 	base := gin.H{
-		"since":             since,
-		"until":             until,
-		"since_source":      sinceSource,
-		"last_visit_at":     subject.LastVisitAt,
-		"patient_name":      subject.Display(),
-		"pack_filter":       packFilter,
-		"pack_filter_label": packFilterLabel,
-		"pack_filters":      filterOut,
-		"enabled_packs":     enabled,
-		"days_covered":      0,
-		"entries_per_week":  0,
-		"observations":      obsOut,
-		"observation_count": len(obsOut),
+		"since":                   since,
+		"until":                   until,
+		"since_source":            sinceSource,
+		"last_visit_at":           subject.LastVisitAt,
+		"last_visit_by_pack":      lastVisitByPack,
+		"effective_last_visit_at": effectiveLastVisit,
+		"last_visit_source":       lastVisitSource,
+		"patient_id":              subjectID,
+		"patient_name":            subject.Display(),
+		"pack_filter":             packFilter,
+		"pack_filter_label":       packFilterLabel,
+		"pack_filters":            filterOut,
+		"enabled_packs":           enabled,
+		"days_covered":            0,
+		"entries_per_week":        0,
+		"observations":            obsOut,
+		"observation_count":       len(obsOut),
 	}
 
 	if len(logs) == 0 {
@@ -499,6 +543,8 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		base["tag_groups"] = []gin.H{}
 		base["pain_histogram"] = emptyHist
 		base["trend"] = []gin.H{}
+		base["daily"] = []DailyPainStat{}
+		base["worst_day"] = nil
 		spanDays := until.Sub(since).Hours() / 24
 		if spanDays < 1 {
 			spanDays = 1
@@ -508,11 +554,30 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		return
 	}
 
+	type dayBucket struct {
+		date      string
+		count     int
+		painCount int
+		painSum   int
+		minPain   int
+		maxPain   int
+	}
+	dayBuckets := map[string]*dayBucket{}
+	var dayOrder []string
+
 	painSum, painCount, minP, maxP := 0, 0, 0, 0
 	tagCounts := map[string]int{}
 	hist := make([]int, 11)
 	trend := make([]gin.H, 0, len(logs))
 	for _, l := range logs {
+		dayKey := l.CreatedAt.UTC().Format("2006-01-02")
+		b, exists := dayBuckets[dayKey]
+		if !exists {
+			b = &dayBucket{date: dayKey}
+			dayBuckets[dayKey] = b
+			dayOrder = append(dayOrder, dayKey)
+		}
+		b.count++
 		if l.PainLevel >= 1 && l.PainLevel <= 10 {
 			painSum += l.PainLevel
 			if painCount == 0 || l.PainLevel < minP {
@@ -523,6 +588,15 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 			}
 			painCount++
 			hist[l.PainLevel]++
+
+			b.painSum += l.PainLevel
+			if b.painCount == 0 || l.PainLevel < b.minPain {
+				b.minPain = l.PainLevel
+			}
+			if b.painCount == 0 || l.PainLevel > b.maxPain {
+				b.maxPain = l.PainLevel
+			}
+			b.painCount++
 		}
 		for _, t := range strings.Split(l.Tags, ",") {
 			t = strings.TrimSpace(t)
@@ -546,6 +620,35 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		})
 	}
 
+	sort.Strings(dayOrder)
+	daily := make([]DailyPainStat, 0, len(dayOrder))
+	var worstDay *DailyPainStat
+	for _, dk := range dayOrder {
+		b := dayBuckets[dk]
+		st := DailyPainStat{
+			Date:      b.date,
+			Count:     b.count,
+			PainCount: b.painCount,
+		}
+		if b.painCount > 0 {
+			avg := float64(b.painSum) / float64(b.painCount)
+			mn := b.minPain
+			mx := b.maxPain
+			st.AvgPain = &avg
+			st.MinPain = &mn
+			st.MaxPain = &mx
+
+			if worstDay == nil ||
+				*st.MaxPain > *worstDay.MaxPain ||
+				(*st.MaxPain == *worstDay.MaxPain && *st.AvgPain > *worstDay.AvgPain) ||
+				(*st.MaxPain == *worstDay.MaxPain && *st.AvgPain == *worstDay.AvgPain && st.Date > worstDay.Date) {
+				cp := st
+				worstDay = &cp
+			}
+		}
+		daily = append(daily, st)
+	}
+
 	spanDays := until.Sub(since).Hours() / 24
 	if spanDays < 1 {
 		spanDays = 1
@@ -567,6 +670,8 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	base["days_covered"] = int(spanDays + 0.5)
 	base["entries_per_week"] = perWeek
 	base["trend"] = trend
+	base["daily"] = daily
+	base["worst_day"] = worstDay
 	c.JSON(http.StatusOK, base)
 }
 

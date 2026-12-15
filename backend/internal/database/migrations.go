@@ -26,9 +26,15 @@ const MigrationPartnerRoles = "beta36-restore-patient-roles"
 // (user_id, client_key) ignoring NULLs for idempotent offline-queue retries.
 const MigrationHealthLogClientKey = "beta37-health-log-client-key"
 
+// MigrationUserLastVisitByPack adds the nullable users.last_visit_by_pack JSON
+// text column for per-condition last-visit calendar dates (no backfill needed;
+// summary falls back to users.last_visit_at).
+const MigrationUserLastVisitByPack = "beta37-user-last-visit-by-pack"
+
 var requiredMigrations = []string{
 	MigrationPartnerRoles,
 	MigrationHealthLogClientKey,
+	MigrationUserLastVisitByPack,
 }
 
 // migrationsPending reports whether any one-time migration of this release
@@ -53,7 +59,21 @@ func runOneTimeMigrations(db *gorm.DB) error {
 	if err := runOnce(db, MigrationPartnerRoles, restorePartnerRoles); err != nil {
 		return err
 	}
-	return runOnce(db, MigrationHealthLogClientKey, migrateHealthLogClientKey)
+	if err := runOnce(db, MigrationHealthLogClientKey, migrateHealthLogClientKey); err != nil {
+		return err
+	}
+	return runOnce(db, MigrationUserLastVisitByPack, migrateUserLastVisitByPack)
+}
+
+// migrateUserLastVisitByPack ensures the nullable users.last_visit_by_pack
+// column exists without recreating the table or modifying existing rows.
+func migrateUserLastVisitByPack(tx *gorm.DB) (int64, error) {
+	if !tx.Migrator().HasColumn(&models.User{}, "last_visit_by_pack") {
+		if err := tx.Exec(`ALTER TABLE users ADD COLUMN last_visit_by_pack text`).Error; err != nil {
+			return 0, err
+		}
+	}
+	return 0, nil
 }
 
 // migrateHealthLogClientKey ensures health_logs.client_key and its partial
