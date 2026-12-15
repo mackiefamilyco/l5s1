@@ -166,6 +166,23 @@
           <span class="muted" id="tag-picker-empty">Loading tags…</span>
         </div>
 
+        <div class="when-disclosure">
+          <button type="button" class="when-toggle" id="btn-log-when-toggle" aria-expanded="false" aria-controls="log-when-panel">
+            <span id="log-when-label">When: Now</span>
+            <svg class="tag-group-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="when-panel" id="log-when-panel" hidden>
+            <label>
+              Entry date &amp; time
+              <input id="log-created-at" type="datetime-local" />
+            </label>
+            <div class="when-panel-actions">
+              <button type="button" class="ghost" id="btn-log-when-now">Use now</button>
+              <span class="field-hint when-hint">Leave untouched to use the current time.</span>
+            </div>
+          </div>
+        </div>
+
         <button type="button" id="btn-save-log" class="primary wide">Save entry</button>
         <p id="log-status" class="status" role="status"></p>
 
@@ -211,10 +228,80 @@
           </label>
           <span class="field-label">Tags</span>
           <div class="tags" id="edit-tag-picker" role="group" aria-label="Tags"></div>
+          <div class="when-disclosure">
+            <button type="button" class="when-toggle" id="btn-edit-when-toggle" aria-expanded="false" aria-controls="edit-when-panel">
+              <span id="edit-when-label">When: Now</span>
+              <svg class="tag-group-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="when-panel" id="edit-when-panel" hidden>
+              <label>
+                Entry date &amp; time
+                <input id="edit-created-at" type="datetime-local" />
+              </label>
+              <div class="when-panel-actions">
+                <button type="button" class="ghost" id="btn-edit-when-reset">Keep original time</button>
+              </div>
+            </div>
+          </div>
           <p id="entry-edit-status" class="status" role="status"></p>
           <div class="entry-edit-actions">
             <button type="button" class="secondary" data-edit-dismiss>Cancel</button>
             <button type="button" class="primary" id="btn-entry-edit-save">Save changes</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Edit observation sheet (partner's own observations) -->
+      <div id="obs-edit-sheet" class="entry-edit-sheet" hidden>
+        <div class="entry-edit-backdrop" data-obs-edit-dismiss></div>
+        <div class="entry-edit-panel" role="dialog" aria-modal="true" aria-labelledby="obs-edit-title">
+          <h3 id="obs-edit-title">Edit observation</h3>
+          <p class="muted" id="obs-edit-when"></p>
+          <label>
+            Note
+            <textarea id="obs-edit-notes" rows="3" placeholder="Observation note…"></textarea>
+          </label>
+          <div class="pain-block" id="obs-edit-pain-picker">
+            <div class="pain-header">
+              <span class="pain-title" id="obs-edit-pain-picker-label">Observed pain</span>
+              <span id="obs-edit-pain-value" class="pain-readout" data-level="none" aria-live="polite">—</span>
+            </div>
+            <div class="pain-radiogroup" role="radiogroup" aria-labelledby="obs-edit-pain-picker-label">
+              <div class="pain-grid">
+                <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="1">1</button>
+                <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="2">2</button>
+                <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="3">3</button>
+                <button type="button" class="pain-btn pain-btn--mid" role="radio" aria-checked="false" data-pain="4">4</button>
+                <button type="button" class="pain-btn pain-btn--mid" role="radio" aria-checked="false" data-pain="5">5</button>
+                <button type="button" class="pain-btn pain-btn--mid" role="radio" aria-checked="false" data-pain="6">6</button>
+                <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="7">7</button>
+                <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="8">8</button>
+                <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="9">9</button>
+                <button type="button" class="pain-btn pain-btn--high" role="radio" aria-checked="false" data-pain="10">10</button>
+              </div>
+              <div class="pain-scale" aria-hidden="true"><span>1–3 Mild</span><span>4–6 Moderate</span><span>7–10 Severe</span></div>
+              <button type="button" class="pain-btn pain-btn--none" role="radio" aria-checked="false" data-pain="0">No pain / not about pain</button>
+            </div>
+          </div>
+          <div class="when-disclosure">
+            <button type="button" class="when-toggle" id="btn-obs-edit-when-toggle" aria-expanded="false" aria-controls="obs-edit-when-panel">
+              <span id="obs-edit-when-label">When: Original</span>
+              <svg class="tag-group-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="when-panel" id="obs-edit-when-panel" hidden>
+              <label>
+                Observation date &amp; time
+                <input id="obs-edit-created-at" type="datetime-local" />
+              </label>
+              <div class="when-panel-actions">
+                <button type="button" class="ghost" id="btn-obs-edit-when-reset">Keep original time</button>
+              </div>
+            </div>
+          </div>
+          <p id="obs-edit-status" class="status" role="status"></p>
+          <div class="entry-edit-actions">
+            <button type="button" class="secondary" data-obs-edit-dismiss>Cancel</button>
+            <button type="button" class="primary" id="btn-obs-edit-save">Save changes</button>
           </div>
         </div>
       </div>

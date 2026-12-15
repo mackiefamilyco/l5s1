@@ -3,9 +3,11 @@ import { appConfirm } from "./dialog.js";
 import {
   catalogSignature,
   isValidPainSelection,
+  localDatetimeToUTCISO,
   painBand,
   painReadoutText,
   runExclusive,
+  toLocalDatetimeMinute,
 } from "./helpers.js";
 import { countSelected, headerText, isCollapsible, startsExpanded } from "./tag-groups.js";
 import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags.js";
@@ -21,6 +23,8 @@ const editSaveState = { busy: false };
 const deleting = new Set();
 let mainPainPicker = null;
 let editPainPicker = null;
+let mainWhenPicker = null;
+let editWhenPicker = null;
 
 const SWIPE_THRESHOLD = 72;
 const SWIPE_MAX = 96;
@@ -96,11 +100,129 @@ export function createPainPicker(container, readout) {
   return { getValue, setValue };
 }
 
+/**
+ * Wire a collapsible "When" datetime-local control for create or edit forms.
+ * Keeps `created_at` omitted unless the user actively chooses a different time.
+ */
+export function createWhenPicker({
+  toggleBtn,
+  labelEl,
+  panelEl,
+  inputEl,
+  resetBtn,
+  mode = "create",
+}) {
+  let originalLocal = "";
+  let originalISO = "";
+  let dirty = false;
+
+  function setExpanded(open) {
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (panelEl) panelEl.hidden = !open;
+    if (open && inputEl) {
+      inputEl.max = toLocalDatetimeMinute(new Date());
+    }
+  }
+
+  function updateLabel() {
+    if (!labelEl) return;
+    if (mode === "create") {
+      if (!dirty || !inputEl?.value) {
+        labelEl.textContent = "When: Now";
+        return;
+      }
+      const utc = localDatetimeToUTCISO(inputEl.value);
+      labelEl.textContent = utc ? `When: ${formatWhen(utc)}` : "When: Now";
+      return;
+    }
+    if (!dirty) {
+      labelEl.textContent = originalISO ? `When: ${formatWhen(originalISO)}` : "When: Now";
+      return;
+    }
+    const utc = localDatetimeToUTCISO(inputEl?.value || "");
+    labelEl.textContent = utc ? `When: ${formatWhen(utc)}` : "When: Custom";
+  }
+
+  function reset() {
+    dirty = false;
+    if (inputEl) {
+      inputEl.value = mode === "edit" ? originalLocal : "";
+      inputEl.max = toLocalDatetimeMinute(new Date());
+    }
+    setExpanded(false);
+    updateLabel();
+  }
+
+  function setOriginal(iso) {
+    originalISO = iso || "";
+    originalLocal = iso ? toLocalDatetimeMinute(iso) : "";
+    dirty = false;
+    if (inputEl) {
+      inputEl.value = originalLocal;
+      inputEl.max = toLocalDatetimeMinute(new Date());
+    }
+    setExpanded(false);
+    updateLabel();
+  }
+
+  /** Returns RFC3339 UTC string if changed, null if untouched, or { invalid: true } if dirty & unparseable. */
+  function getChangedUTC() {
+    if (!dirty) return null;
+    const raw = inputEl?.value || "";
+    if (!raw) {
+      return mode === "create" ? null : { invalid: true };
+    }
+    const utc = localDatetimeToUTCISO(raw);
+    if (!utc) return { invalid: true };
+    return utc;
+  }
+
+  if (toggleBtn && !toggleBtn.dataset.whenWired) {
+    toggleBtn.dataset.whenWired = "1";
+    toggleBtn.addEventListener("click", () => {
+      const open = toggleBtn.getAttribute("aria-expanded") !== "true";
+      setExpanded(open);
+    });
+  }
+  if (inputEl && !inputEl.dataset.whenWired) {
+    inputEl.dataset.whenWired = "1";
+    const onInput = () => {
+      if (mode === "create") {
+        dirty = Boolean(inputEl.value);
+      } else {
+        dirty = inputEl.value !== originalLocal;
+      }
+      updateLabel();
+    };
+    inputEl.addEventListener("input", onInput);
+    inputEl.addEventListener("change", onInput);
+  }
+  if (resetBtn && !resetBtn.dataset.whenWired) {
+    resetBtn.dataset.whenWired = "1";
+    resetBtn.addEventListener("click", () => {
+      dirty = false;
+      if (inputEl) inputEl.value = mode === "edit" ? originalLocal : "";
+      updateLabel();
+    });
+  }
+
+  updateLabel();
+  return { reset, setOriginal, getChangedUTC, setExpanded };
+}
+
 export function initPatient() {
   mainPainPicker = createPainPicker(
     document.getElementById("pain-picker"),
     document.getElementById("pain-value")
   );
+  mainWhenPicker = createWhenPicker({
+    toggleBtn: document.getElementById("btn-log-when-toggle"),
+    labelEl: document.getElementById("log-when-label"),
+    panelEl: document.getElementById("log-when-panel"),
+    inputEl: document.getElementById("log-created-at"),
+    resetBtn: document.getElementById("btn-log-when-now"),
+    mode: "create",
+  });
 
   document.getElementById("tag-picker")?.addEventListener("click", (e) => {
     if (e.target.closest("[data-open-packs]")) {
@@ -173,6 +295,7 @@ function pruneSelection(data) {
 export function resetPatientForm() {
   selectedTags.clear();
   mainPainPicker?.setValue(null);
+  mainWhenPicker?.reset();
   renderedSig = "";
   loadSeq++;
   const picker = document.getElementById("tag-picker");
@@ -293,6 +416,12 @@ async function saveLog() {
     status.classList.add("error");
     return;
   }
+  const changedWhen = mainWhenPicker ? mainWhenPicker.getChangedUTC() : null;
+  if (changedWhen && typeof changedWhen === "object" && changedWhen.invalid) {
+    status.textContent = "Enter a valid date and time, or tap \"Use now\".";
+    status.classList.add("error");
+    return;
+  }
   await runExclusive(saveState, async () => {
     const idleLabel = btn ? btn.textContent : "";
     if (btn) {
@@ -302,16 +431,21 @@ async function saveLog() {
     status.textContent = "Saving…";
     status.classList.remove("error");
     try {
+      const body = {
+        pain_level: painLevel,
+        short_notes: document.getElementById("log-notes").value,
+        tags: [...selectedTags].join(","),
+      };
+      if (typeof changedWhen === "string" && changedWhen) {
+        body.created_at = changedWhen;
+      }
       await api("/api/logs", {
         method: "POST",
-        body: {
-          pain_level: painLevel,
-          short_notes: document.getElementById("log-notes").value,
-          tags: [...selectedTags].join(","),
-        },
+        body,
       });
       status.textContent = "Saved";
       mainPainPicker?.setValue(null);
+      mainWhenPicker?.reset();
       document.getElementById("log-notes").value = "";
       selectedTags.clear();
       document.querySelectorAll("#tag-picker button.selected").forEach((b) => b.classList.remove("selected"));
@@ -608,6 +742,14 @@ function wireEditSheet() {
     document.getElementById("edit-pain-picker"),
     document.getElementById("edit-pain-value")
   );
+  editWhenPicker = createWhenPicker({
+    toggleBtn: document.getElementById("btn-edit-when-toggle"),
+    labelEl: document.getElementById("edit-when-label"),
+    panelEl: document.getElementById("edit-when-panel"),
+    inputEl: document.getElementById("edit-created-at"),
+    resetBtn: document.getElementById("btn-edit-when-reset"),
+    mode: "edit",
+  });
 
   document.getElementById("edit-tag-picker")?.addEventListener("click", (e) => {
     if (toggleTagGroup(e.target)) return;
@@ -648,6 +790,7 @@ async function openEditSheet(log) {
 
   const initialPain = log.pain_level != null ? Number(log.pain_level) : null;
   editPainPicker?.setValue(initialPain);
+  editWhenPicker?.setOriginal(log.created_at || "");
   const notes = document.getElementById("edit-log-notes");
   if (notes) notes.value = log.short_notes || "";
 
@@ -710,6 +853,14 @@ async function doSaveEditSheet() {
     }
     return;
   }
+  const changedWhen = editWhenPicker ? editWhenPicker.getChangedUTC() : null;
+  if (changedWhen && typeof changedWhen === "object" && changedWhen.invalid) {
+    if (st) {
+      st.textContent = "Enter a valid date and time, or tap \"Keep original time\".";
+      st.classList.add("error");
+    }
+    return;
+  }
   st?.classList.remove("error");
   if (st) st.textContent = "Saving…";
   const idleLabel = btn ? btn.textContent : "";
@@ -718,13 +869,17 @@ async function doSaveEditSheet() {
     btn.textContent = "Saving…";
   }
   try {
+    const body = {
+      pain_level: painLevel,
+      short_notes: document.getElementById("edit-log-notes")?.value || "",
+      tags: [...editSelectedTags].join(","),
+    };
+    if (typeof changedWhen === "string" && changedWhen) {
+      body.created_at = changedWhen;
+    }
     await api(`/api/logs/${encodeURIComponent(editingLogId)}`, {
       method: "PATCH",
-      body: {
-        pain_level: painLevel,
-        short_notes: document.getElementById("edit-log-notes")?.value || "",
-        tags: [...editSelectedTags].join(","),
-      },
+      body,
     });
     closeEditSheet();
     await refreshLogs();

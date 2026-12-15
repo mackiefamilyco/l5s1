@@ -1,14 +1,32 @@
 import { api } from "./api.js";
 import { appConfirm } from "./dialog.js";
-import { autoOpenPatientId, canWriteObservation, painBand, runExclusive } from "./helpers.js";
+import {
+  autoOpenPatientId,
+  canEditObservation,
+  canWriteObservation,
+  isValidPainSelection,
+  painBand,
+  runExclusive,
+} from "./helpers.js";
+import { createPainPicker, createWhenPicker } from "./patient.js";
 import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags.js";
 
+let currentUserId = null;
 let selectedPatientId = null;
 let patientsCache = [];
 const refreshState = { busy: false };
 const obsSaving = { busy: false };
+const obsEditSaving = { busy: false };
+const obsDeleting = new Set();
 let refreshQueued = false;
 const obsSelectedTags = new Set();
+let editingObs = null; // { id, patient_id }
+let obsEditPainPicker = null;
+let obsEditWhenPicker = null;
+
+export function setPartnerCurrentUser(userId) {
+  currentUserId = userId || null;
+}
 
 export function initPartner() {
   document.getElementById("btn-save-obs")?.addEventListener("click", saveObservation);
@@ -33,6 +51,8 @@ export function initPartner() {
     const btn = e.target.closest("[data-patient]");
     if (btn) openPatient(btn.dataset.patient);
   });
+  document.getElementById("partner-logs")?.addEventListener("click", onPartnerLogsClick);
+  wireObsEditSheet();
 }
 
 /**
@@ -177,15 +197,35 @@ async function openPatient(id) {
         const notes = (l.short_notes || "").trim();
         const pain = Number(l.pain_level) || 0;
         const band = painBand(pain);
+        const when = formatWhen(l.created_at);
+        const ownEditable = canEditObservation(l, currentUserId, link);
+        const obsDataAttr = ownEditable
+          ? ` data-obs="${escapeAttr(
+              JSON.stringify({
+                id: l.id,
+                patient_id: id,
+                short_notes: l.short_notes || "",
+                pain_level: pain,
+                created_at: l.created_at || "",
+              })
+            )}"`
+          : "";
+        const obsActions = ownEditable
+          ? `<div class="entry-actions">
+              <button type="button" class="entry-act" data-obs-act="edit" aria-label="Edit observation from ${escapeAttr(when)}">Edit</button>
+              <button type="button" class="entry-act entry-act--danger" data-obs-act="delete" aria-label="Delete observation from ${escapeAttr(when)}">Delete</button>
+            </div>`
+          : "";
         return `
-      <li class="entry-card ${l.is_observation ? "obs" : ""}" data-pain-band="${band}">
+      <li class="entry-card ${l.is_observation ? "obs" : ""}" data-pain-band="${band}"${obsDataAttr}>
         <div class="entry-top">
-          <time class="entry-when">${escapeHtml(formatWhen(l.created_at))}</time>
+          <time class="entry-when">${escapeHtml(when)}</time>
           ${painBadge(pain)}
           ${l.is_observation ? '<span class="badge obs-badge">Observation</span>' : ""}
         </div>
         ${notes ? `<div class="entry-notes">${escapeHtml(notes)}</div>` : `<div class="entry-notes muted">No notes</div>`}
         ${l.tags ? renderTagBadges(l.tags) : ""}
+        ${obsActions}
       </li>`;
       })
       .join("");
@@ -290,6 +330,184 @@ async function grantAccess() {
   } catch (err) {
     status.textContent = err.message;
     status.classList.add("error");
+  }
+}
+
+/* ——— Author-only observation edit / delete ——— */
+
+function onPartnerLogsClick(e) {
+  const btn = e.target.closest("button[data-obs-act]");
+  if (!btn) return;
+  const row = btn.closest("li[data-obs]");
+  if (!row) return;
+  let obs;
+  try {
+    obs = JSON.parse(row.dataset.obs || "{}");
+  } catch {
+    return;
+  }
+  if (!obs.id || !obs.patient_id) return;
+  if (btn.dataset.obsAct === "edit") {
+    openObsEditSheet(obs);
+  } else if (btn.dataset.obsAct === "delete") {
+    void deleteObservation(obs);
+  }
+}
+
+async function deleteObservation(obs) {
+  const key = `${obs.patient_id}:${obs.id}`;
+  if (obsDeleting.has(key)) return;
+  obsDeleting.add(key);
+  try {
+    const ok = await appConfirm({
+      title: "Delete observation?",
+      message: "This observation will be removed from the timeline. This cannot be undone.",
+      confirmLabel: "Delete",
+      variant: "danger",
+    });
+    if (!ok) return;
+    const status = document.getElementById("obs-status");
+    try {
+      await api(
+        `/api/partner/patients/${encodeURIComponent(obs.patient_id)}/observations/${encodeURIComponent(obs.id)}`,
+        { method: "DELETE" }
+      );
+      if (status) {
+        status.textContent = "Observation deleted";
+        status.classList.remove("error");
+      }
+      await openPatient(obs.patient_id);
+    } catch (err) {
+      if (status) {
+        status.textContent = err.message || "Delete failed";
+        status.classList.add("error");
+      }
+    }
+  } finally {
+    obsDeleting.delete(key);
+  }
+}
+
+function wireObsEditSheet() {
+  const sheet = document.getElementById("obs-edit-sheet");
+  if (!sheet || sheet.dataset.wired) return;
+  sheet.dataset.wired = "1";
+
+  obsEditPainPicker = createPainPicker(
+    document.getElementById("obs-edit-pain-picker"),
+    document.getElementById("obs-edit-pain-value")
+  );
+  obsEditWhenPicker = createWhenPicker({
+    toggleBtn: document.getElementById("btn-obs-edit-when-toggle"),
+    labelEl: document.getElementById("obs-edit-when-label"),
+    panelEl: document.getElementById("obs-edit-when-panel"),
+    inputEl: document.getElementById("obs-edit-created-at"),
+    resetBtn: document.getElementById("btn-obs-edit-when-reset"),
+    mode: "edit",
+  });
+
+  sheet.querySelectorAll("[data-obs-edit-dismiss]").forEach((el) => {
+    el.addEventListener("click", closeObsEditSheet);
+  });
+  document.getElementById("btn-obs-edit-save")?.addEventListener("click", saveObsEditSheet);
+}
+
+function openObsEditSheet(obs) {
+  editingObs = { id: obs.id, patient_id: obs.patient_id };
+  const when = document.getElementById("obs-edit-when");
+  if (when) when.textContent = obs.created_at ? formatWhen(obs.created_at) : "";
+  const notes = document.getElementById("obs-edit-notes");
+  if (notes) notes.value = obs.short_notes || "";
+  obsEditPainPicker?.setValue(obs.pain_level != null ? Number(obs.pain_level) : 0);
+  obsEditWhenPicker?.setOriginal(obs.created_at || "");
+  const st = document.getElementById("obs-edit-status");
+  if (st) {
+    st.textContent = "";
+    st.classList.remove("error");
+  }
+  const sheet = document.getElementById("obs-edit-sheet");
+  if (sheet) {
+    sheet.hidden = false;
+    document.body.classList.add("dialog-open");
+  }
+}
+
+function closeObsEditSheet() {
+  const sheet = document.getElementById("obs-edit-sheet");
+  if (sheet) sheet.hidden = true;
+  document.body.classList.remove("dialog-open");
+  editingObs = null;
+}
+
+function saveObsEditSheet() {
+  return runExclusive(obsEditSaving, doSaveObsEditSheet);
+}
+
+async function doSaveObsEditSheet() {
+  if (!editingObs) return;
+  const st = document.getElementById("obs-edit-status");
+  const btn = document.getElementById("btn-obs-edit-save");
+  const notesVal = (document.getElementById("obs-edit-notes")?.value || "").trim();
+  if (!notesVal) {
+    if (st) {
+      st.textContent = "Observation note cannot be empty.";
+      st.classList.add("error");
+    }
+    return;
+  }
+  const painLevel = obsEditPainPicker ? obsEditPainPicker.getValue() : 0;
+  if (!isValidPainSelection(painLevel)) {
+    if (st) {
+      st.textContent = "Choose a pain level (1–10) or \"No pain / not about pain\".";
+      st.classList.add("error");
+    }
+    return;
+  }
+  const changedWhen = obsEditWhenPicker ? obsEditWhenPicker.getChangedUTC() : null;
+  if (changedWhen && typeof changedWhen === "object" && changedWhen.invalid) {
+    if (st) {
+      st.textContent = "Enter a valid date and time, or tap \"Keep original time\".";
+      st.classList.add("error");
+    }
+    return;
+  }
+  st?.classList.remove("error");
+  if (st) st.textContent = "Saving…";
+  const idleLabel = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Saving…";
+  }
+  try {
+    const body = {
+      short_notes: notesVal,
+      pain_level: painLevel,
+    };
+    if (typeof changedWhen === "string" && changedWhen) {
+      body.created_at = changedWhen;
+    }
+    const { patient_id: patientId, id: obsId } = editingObs;
+    await api(
+      `/api/partner/patients/${encodeURIComponent(patientId)}/observations/${encodeURIComponent(obsId)}`,
+      { method: "PATCH", body }
+    );
+    closeObsEditSheet();
+    await openPatient(patientId);
+    const obsSt = document.getElementById("obs-status");
+    if (obsSt) {
+      obsSt.textContent = "Observation updated";
+      obsSt.classList.remove("error");
+    }
+  } catch (err) {
+    if (st) {
+      st.textContent = err.message || "Update failed";
+      st.classList.add("error");
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = idleLabel;
+    }
   }
 }
 
