@@ -114,6 +114,7 @@ type HealthLog struct {
 	ShortNotes    string    `gorm:"type:text" json:"short_notes"`
 	Tags          string    `gorm:"type:varchar(255)" json:"tags"`       // CSV/JSON: "uc-flare,bp-high"
 	IsObservation bool      `gorm:"default:false" json:"is_observation"` // partner doctor notes
+	ClientKey     *string   `gorm:"type:text" json:"client_key,omitempty"`
 	CreatedAt     time.Time `gorm:"index" json:"created_at"`
 }
 

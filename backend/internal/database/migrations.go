@@ -21,6 +21,16 @@ func (MigrationState) TableName() string { return "migration_state" }
 // GrantAccess flipped to 'partner' (see restorePartnerRoles).
 const MigrationPartnerRoles = "beta36-restore-patient-roles"
 
+// MigrationHealthLogClientKey adds the nullable health_logs.client_key column
+// (if not already added by AutoMigrate) and its partial unique index on
+// (user_id, client_key) ignoring NULLs for idempotent offline-queue retries.
+const MigrationHealthLogClientKey = "beta37-health-log-client-key"
+
+var requiredMigrations = []string{
+	MigrationPartnerRoles,
+	MigrationHealthLogClientKey,
+}
+
 // migrationsPending reports whether any one-time migration of this release
 // has not been recorded yet, for a database that already has user data.
 func migrationsPending(db *gorm.DB) (bool, error) {
@@ -32,15 +42,35 @@ func migrationsPending(db *gorm.DB) (bool, error) {
 		return true, nil
 	}
 	var n int64
-	if err := db.Model(&MigrationState{}).Where("name = ?", MigrationPartnerRoles).Count(&n).Error; err != nil {
+	if err := db.Model(&MigrationState{}).Where("name IN ?", requiredMigrations).Count(&n).Error; err != nil {
 		return false, err
 	}
-	return n == 0, nil
+	return n < int64(len(requiredMigrations)), nil
 }
 
 // runOneTimeMigrations executes each pending migration once and records it.
 func runOneTimeMigrations(db *gorm.DB) error {
-	return runOnce(db, MigrationPartnerRoles, restorePartnerRoles)
+	if err := runOnce(db, MigrationPartnerRoles, restorePartnerRoles); err != nil {
+		return err
+	}
+	return runOnce(db, MigrationHealthLogClientKey, migrateHealthLogClientKey)
+}
+
+// migrateHealthLogClientKey ensures health_logs.client_key and its partial
+// unique index exist without recreating the table or touching existing rows.
+func migrateHealthLogClientKey(tx *gorm.DB) (int64, error) {
+	if !tx.Migrator().HasColumn(&models.HealthLog{}, "client_key") {
+		if err := tx.Exec(`ALTER TABLE health_logs ADD COLUMN client_key text`).Error; err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Exec(`
+CREATE UNIQUE INDEX IF NOT EXISTS idx_health_logs_user_client_key
+ON health_logs (user_id, client_key)
+WHERE client_key IS NOT NULL`).Error; err != nil {
+		return 0, err
+	}
+	return 0, nil
 }
 
 func runOnce(db *gorm.DB, name string, fn func(tx *gorm.DB) (int64, error)) error {

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ type observationRequest struct {
 	PainLevel  int     `json:"pain_level"` // optional observed pain proxy 0 = unset
 	Tags       string  `json:"tags"`
 	CreatedAt  *string `json:"created_at"`
+	ClientKey  *string `json:"client_key"`
 }
 
 // ListPatients returns patients this partner may observe.
@@ -255,6 +257,11 @@ func (h *PartnerHandler) CreateObservation(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "short_notes required"})
 		return
 	}
+	clientKey, err := parseClientKey(req.ClientKey)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	now := time.Now().UTC()
 	createdAt := now
 	if req.CreatedAt != nil && strings.TrimSpace(*req.CreatedAt) != "" {
@@ -264,6 +271,18 @@ func (h *PartnerHandler) CreateObservation(c *gin.Context) {
 			return
 		}
 		createdAt = parsed
+	}
+	if clientKey != nil {
+		var existing models.HealthLog
+		err := h.DB.Where("user_id = ? AND author_id = ? AND client_key = ? AND is_observation = ?", patientID, partnerID, *clientKey, true).First(&existing).Error
+		if err == nil {
+			c.JSON(http.StatusOK, existing)
+			return
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check idempotency key"})
+			return
+		}
 	}
 	pain := req.PainLevel
 	// Always include meta "observation"; keep any condition tags the partner picked
@@ -275,9 +294,19 @@ func (h *PartnerHandler) CreateObservation(c *gin.Context) {
 		ShortNotes:    notes,
 		Tags:          tags,
 		IsObservation: true,
+		ClientKey:     clientKey,
 		CreatedAt:     createdAt,
 	}
 	if err := h.DB.Create(&log).Error; err != nil {
+		if clientKey != nil && isUniqueConstraintErr(err) {
+			var existing models.HealthLog
+			if h.DB.Where("user_id = ? AND author_id = ? AND client_key = ? AND is_observation = ?", patientID, partnerID, *clientKey, true).First(&existing).Error == nil {
+				c.JSON(http.StatusOK, existing)
+				return
+			}
+			c.JSON(http.StatusConflict, gin.H{"error": "client_key already in use"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "save observation failed"})
 		return
 	}

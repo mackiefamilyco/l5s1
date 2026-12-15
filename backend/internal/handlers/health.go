@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +21,32 @@ import (
 var (
 	minLogCreatedAt  = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	maxLogFutureSkew = 2 * time.Minute
+	clientKeyRe      = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
+
+// parseClientKey validates an optional client idempotency key.
+// Nil or empty string resolves to nil (stored as SQL NULL).
+func parseClientKey(raw *string) (*string, error) {
+	if raw == nil || *raw == "" {
+		return nil, nil
+	}
+	if !clientKeyRe.MatchString(*raw) {
+		return nil, errors.New("client_key must be 1–64 chars: letters, numbers, _ or -")
+	}
+	v := *raw
+	return &v, nil
+}
+
+func isUniqueConstraintErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint failed") || strings.Contains(msg, "constraint failed: unique")
+}
 
 // parseLogCreatedAt parses an RFC3339 timestamp for log/observation backdating,
 // normalizes it to UTC, and rejects timestamps before 2000-01-01 or more than
@@ -57,6 +83,7 @@ type createLogRequest struct {
 	ShortNotes string  `json:"short_notes"`
 	Tags       string  `json:"tags"`
 	CreatedAt  *string `json:"created_at"`
+	ClientKey  *string `json:"client_key"`
 }
 
 // CreateLog records a patient self-entry.
@@ -72,6 +99,11 @@ func (h *HealthHandler) CreateLog(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "pain_level 0-10 required"})
 		return
 	}
+	clientKey, err := parseClientKey(req.ClientKey)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	now := time.Now().UTC()
 	createdAt := now
 	if req.CreatedAt != nil && strings.TrimSpace(*req.CreatedAt) != "" {
@@ -82,6 +114,18 @@ func (h *HealthHandler) CreateLog(c *gin.Context) {
 		}
 		createdAt = parsed
 	}
+	if clientKey != nil {
+		var existing models.HealthLog
+		err := h.DB.Where("user_id = ? AND author_id = ? AND client_key = ?", userID, userID, *clientKey).First(&existing).Error
+		if err == nil {
+			c.JSON(http.StatusOK, existing)
+			return
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check idempotency key"})
+			return
+		}
+	}
 	log := models.HealthLog{
 		UserID:        userID,
 		AuthorID:      userID,
@@ -89,9 +133,19 @@ func (h *HealthHandler) CreateLog(c *gin.Context) {
 		ShortNotes:    strings.TrimSpace(req.ShortNotes),
 		Tags:          strings.TrimSpace(req.Tags),
 		IsObservation: false,
+		ClientKey:     clientKey,
 		CreatedAt:     createdAt,
 	}
 	if err := h.DB.Create(&log).Error; err != nil {
+		if clientKey != nil && isUniqueConstraintErr(err) {
+			var existing models.HealthLog
+			if h.DB.Where("user_id = ? AND author_id = ? AND client_key = ?", userID, userID, *clientKey).First(&existing).Error == nil {
+				c.JSON(http.StatusOK, existing)
+				return
+			}
+			c.JSON(http.StatusConflict, gin.H{"error": "client_key already in use"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save log"})
 		return
 	}
