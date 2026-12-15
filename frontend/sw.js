@@ -1,5 +1,7 @@
 /* L5S1 service worker — offline shell cache + web push */
-const CACHE = "l5s1-v32-beta36-polish";
+const CACHE_PREFIX = "l5s1-";
+// Build stamp is injected server-side from internal/version (VERSION + COMMIT).
+const CACHE = `${CACHE_PREFIX}__L5S1_BUILD__`;
 const PRECACHE = [
   "/",
   "/css/app.css",
@@ -24,14 +26,41 @@ const PRECACHE = [
   "/js/notifications.js",
   "/js/push.js",
   "/js/version.js",
+  "/js/version-guard.js",
   "/js/register-sw.js",
   "/manifest.webmanifest",
   "/assets/brand/app-icon-192.png",
   "/assets/brand/app-icon-512.png",
 ];
 
+function isCacheableImage(request, url) {
+  if (request.destination === "image") return true;
+  if (url.pathname.startsWith("/assets/")) return true;
+  return (
+    url.pathname === "/favicon.ico" ||
+    url.pathname === "/favicon.png" ||
+    url.pathname === "/apple-touch-icon.png"
+  );
+}
+
+function makeRevalidateRequest(request) {
+  // Constructing a Request from a navigate-mode request throws TypeError.
+  if (request.mode === "navigate") return request;
+  try {
+    return new Request(request, { cache: "no-cache" });
+  } catch {
+    return request;
+  }
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)));
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) =>
+        cache.addAll(PRECACHE.map((url) => new Request(url, { cache: "reload" })))
+      )
+  );
 });
 
 self.addEventListener("message", (event) => {
@@ -42,9 +71,16 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE)
+            .map((k) => caches.delete(k))
+        )
+      )
+      .then(() => self.clients.claim())
   );
 });
 
@@ -52,22 +88,54 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  // Never cache API
-  if (url.pathname.startsWith("/api/")) return;
+  if (url.origin !== self.location.origin) return;
+  // Never cache API or the service worker script itself
+  if (url.pathname.startsWith("/api/") || url.pathname === "/sw.js") return;
+
+  // Icons and images: cache-first in the current build cache with network fallback
+  if (isCacheableImage(request, url)) {
+    event.respondWith(
+      caches.open(CACHE).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((resp) => {
+            if (resp.ok) {
+              cache.put(request, resp.clone()).catch(() => {});
+            }
+            return resp;
+          });
+        })
+      )
+    );
+    return;
+  }
+
+  // Navigations, JS, CSS, manifest: network-first with offline cache fallback
+  const isNavigation =
+    request.mode === "navigate" || request.destination === "document";
 
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const network = fetch(request)
-        .then((resp) => {
-          if (resp.ok && url.origin === self.location.origin) {
-            const clone = resp.clone();
-            caches.open(CACHE).then((c) => c.put(request, clone));
-          }
-          return resp;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(makeRevalidateRequest(request))
+      .then((resp) => {
+        if (resp.ok) {
+          const clone = resp.clone();
+          caches
+            .open(CACHE)
+            .then((cache) => cache.put(request, clone))
+            .catch(() => {});
+        }
+        return resp;
+      })
+      .catch(async () => {
+        const cache = await caches.open(CACHE);
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        if (isNavigation) {
+          const shell = await cache.match("/");
+          if (shell) return shell;
+        }
+        return Response.error();
+      })
   );
 });
 
