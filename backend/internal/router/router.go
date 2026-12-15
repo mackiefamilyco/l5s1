@@ -134,6 +134,7 @@ func New(d Deps) *gin.Engine {
 		push := api.Group("/push", mw.RequireAuth())
 		{
 			push.GET("/status", pushH.Status)
+			push.POST("/status", pushH.DeviceStatus)
 			push.POST("/subscribe", pushH.Subscribe)
 			push.DELETE("/subscribe", pushH.Unsubscribe)
 		}
