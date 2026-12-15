@@ -57,3 +57,11 @@ func TestNotifyCreatesInAppWithoutPushPanic(t *testing.T) {
 	require.Len(t, rows, 1)
 	require.Contains(t, rows[0].Title, "Pat")
 }
+
+func TestPushDefaultSubjectIsSiteURL(t *testing.T) {
+	t.Setenv("VAPID_SUBJECT", "")
+	require.Equal(t, "https://l5s1.com", services.NewPush(openTestDB(t)).VAPIDSubject)
+
+	t.Setenv("VAPID_SUBJECT", "mailto:ops@example.test")
+	require.Equal(t, "mailto:ops@example.test", services.NewPush(openTestDB(t)).VAPIDSubject)
+}

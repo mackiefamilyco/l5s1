@@ -1,5 +1,7 @@
 # Gate 5 — Execution Walkthrough & Confirmation
 
+> Historical walkthrough of the initial scaffold. Behavior has since grown (invites, device codes, packs, push); [ARCHITECTURE.md](ARCHITECTURE.md) is the current reference.
+
 This document confirms each Antigravity execution gate for the L5S1 scaffold.
 
 ---
@@ -160,7 +162,7 @@ curl -s http://localhost:8080/api/healthz
 # As patient (session cookie):
 curl -s -X POST http://localhost:8080/api/partner/grant \
   -H 'Content-Type: application/json' \
-  -d '{"partner_email":"partner@example.com","can_write":true}' \
+  -d '{"partner_username":"partner","can_write":true}' \
   --cookie-jar c.jar --cookie c.jar
 ```
 
@@ -173,7 +175,7 @@ Shows count, avg/min/max pain, tag distribution, trend list.
 
 ### 7. Admin toggles
 
-Seed admin: `admin@l5s1.local` (register a passkey for that email after promoting role if needed).
+Seed admin: username `admin` (or `SEED_ADMIN_USERNAME`). It has no passkey until you start once with `ALLOW_SIGNUPS=true` and bind one via **Create account**.
 
 ```bash
 # List users

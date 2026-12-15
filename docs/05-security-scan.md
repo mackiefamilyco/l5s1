@@ -14,8 +14,9 @@ plus on beta tags before images publish.
 | Tool | Result | Notes |
 |------|--------|--------|
 | **go vet** | Pass | No issues |
+| **staticcheck** | Pass | `go run honnef.co/go/tools/cmd/staticcheck@latest ./...` (not in CI; run before releases) |
 | **gosec** | Pass (0 issues) | Now runs in CI (pinned v2.30.0), not just locally |
-| **govulncheck** | Pass (0 called vulns) | Pinned v1.10.0; dependencies refreshed 2026-11-20 (gin 1.12.0, gorm 1.31.2, go-webauthn 0.18.2, x/net 0.63.0, x/crypto 0.59.0, modernc.org/sqlite 1.62.0) |
+| **govulncheck** | Pass (0 called vulns) | Pinned v1.11.0; Go 1.27.5 and dependencies refreshed 2026-12-15 (x/net 0.65.0, x/crypto 0.61.0, modernc.org/sqlite 1.64.0; clears GO-2026-7038/7049/7051/7052). Gin 1.12.0, gorm 1.31.2 and go-webauthn 0.18.2 were already current |
 | **go test** | Pass | All package tests, incl. CORS/rate-limit/session-invalidation coverage |
 
 ### Hardening posture (2026-11-20 review)
@@ -27,7 +28,7 @@ plus on beta tags before images publish.
 - Sessions: force re-registration and account lock invalidate sessions immediately
 - Secrets: `VAPID_PRIVATE_KEY` (and any `*PRIVATE*/*SECRET*/*TOKEN*/*PASSWORD*` config key) is redacted from the admin config API
 - First boot: `ALLOW_SIGNUPS`/`SEED_DEMO_ACCOUNTS` default off; demo seeding dev-only; startup warns on passkey-less admins
-- Container: non-root `l5s1` user (uid `APP_UID`), `debian:trixie-slim` runtime, Go 1.27.4
+- Container: non-root `l5s1` user (uid `APP_UID`), `debian:trixie-slim` runtime, Go 1.27.5
 - Transactions: register/finish redeem, tag rename/delete/move, and admin user updates are atomic
 
 ### Residual / accepted
@@ -40,8 +41,8 @@ plus on beta tags before images publish.
 
 | Check | Result | Notes |
 |-------|--------|--------|
-| **eslint + eslint-plugin-security** | Pass | Pinned devDependencies (eslint 10.15.0, plugin 4.2.1) with committed `package-lock.json` |
-| **npm audit** | Dev-only deps | Install-time audit via `npm ci` |
+| **eslint + eslint-plugin-security** | Pass | Pinned devDependencies (eslint 10.17.0, plugin 4.2.1) with committed `package-lock.json` |
+| **npm audit** | Pass (0 vulnerabilities) | Dev-only deps; run `cd frontend && npm audit` |
 | **Manual pattern scan** | Review | Heavy use of `innerHTML` for UI rendering |
 
 ### `innerHTML` note

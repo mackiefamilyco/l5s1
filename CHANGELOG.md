@@ -4,7 +4,40 @@ All notable changes to L5S1 are documented here.
 
 Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions follow pre-release semver: `v0.0.1-beta.N`.
 
+> Image pull commands in entries up to `v0.0.1-beta.35` used the pre-move owner path, shown here as `<previous-owner>`.
+
 ## [Unreleased]
+
+## [0.0.1-beta.36] — 2026-12-15
+
+### Changed
+- Repo moved from `notfixingit3/l5s1` to the **mackiefamilyco** org (`github.com/mackiefamilyco/l5s1`; GitHub redirects the old URL). Repo and image references in `AGENTS.md`, the READMEs, `deploy/lazyapp/`, the `Dockerfile` `image.source` label and both compose files now use `mackiefamilyco/l5s1`.
+- **New image path:** beta tags from `v0.0.1-beta.36` onward publish to `ghcr.io/mackiefamilyco/l5s1` (`container.yml` uses `IMAGE_NAME=${{ github.repository }}`). Rollback note: the previous package `ghcr.io/notfixingit3/l5s1` stays available only so a deployment can roll back to `v0.0.1-beta.35`; image commands in older entries below use `<previous-owner>` for that path.
+- `VAPID_SUBJECT` now defaults to `https://l5s1.com` instead of a `mailto:` address (compose template and code). Existing deployments that set `VAPID_SUBJECT` are unaffected; push subscriptions keep working.
+- Service worker cache bumped to `l5s1-v28-beta36-cleanup` (served JS changed, version stamp updated).
+
+### Security
+- **Go 1.27.5** (go.mod, Dockerfile builder, CI) and refreshed Go modules: x/net 0.65.0 (fixes GO-2026-7038/7049/7051/7052 that failed CI's govulncheck), x/crypto 0.61.0, modernc.org/sqlite 1.64.0, quic-go 0.66.0, sonic 1.16.0, jwt v5 5.4.0, mongo-driver 2.11.0, and others (`go get -u ./... && go mod tidy`).
+- Frontend lint tooling: eslint 10.17.0; transitive `cross-spawn` patched, `npm audit` reports 0 vulnerabilities.
+- CI govulncheck pin raised to v1.11.0; gosec stays at v2.30.0.
+
+### Added
+- `.github/dependabot.yml`: weekly grouped minor/patch updates for Go modules (`/backend`), npm (`/frontend`), GitHub Actions and Docker, all targeting `dev`; Docker `node >=25` and `@types/node` majors above 24 are ignored so Node stays on 24 LTS.
+- Unit tests for `codes` (normalize/generate/rate limiter), `config` defaults, `version.String`, the ceremony/session store, and admin helpers (tag CSV rewrite, key pattern, config redaction, email check). The tag rewrite tests now exercise the real handler code instead of local copies.
+
+### Docs / cleanup
+- `README.md`/`README.dev.md`: full env-var table, current feature summary, "not a medical device" statement, rollback note for the old image path.
+- `docs/ARCHITECTURE.md`: complete API list, domain model, SQLite-only stack; early design docs (02, 03) marked historical and corrected (no `DATABASE_URL`, seed admin username, partner grant body).
+- `AGENTS.md`: SQLite-only, Dependabot note. `docs/05-security-scan.md`: refreshed versions, staticcheck row.
+- Landing README (`README.main.md`, mirrored on `main`) now shows `v0.0.1-beta.36` and the `mackiefamilyco` image path.
+- Removed unused `appAlert` dialog helper and the unreferenced `pair` test type; `.env.example` uses `SEED_ADMIN_USERNAME`.
+- No schema, storage, or auth changes; existing SQLite data, users and passkeys are untouched.
+
+### Images
+```bash
+docker pull ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.36
+docker pull ghcr.io/mackiefamilyco/l5s1:latest
+```
 
 ## [0.0.1-beta.35] — 2026-11-20
 
@@ -34,8 +67,8 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.34
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.34
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.33] — 2026-07-18
@@ -46,8 +79,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.33
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.33
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.32] — 2026-07-18
@@ -57,8 +90,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.32
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.32
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.31] — 2026-07-18
@@ -75,8 +108,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.31
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.31
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.30] — 2026-07-18
@@ -92,8 +125,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.30
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.30
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.29] — 2026-07-18
@@ -107,8 +140,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.29
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.29
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.28] — 2026-07-18
@@ -124,8 +157,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.28
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.28
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.27] — 2026-07-18
@@ -139,8 +172,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.27
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.27
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.26] — 2026-07-18
@@ -155,8 +188,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.26
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.26
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.25] — 2026-07-17
@@ -170,8 +203,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.25
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.25
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.24] — 2026-07-17
@@ -199,8 +232,8 @@ docker pull ghcr.io/nottellingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.23
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.23
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.22] — 2026-07-17
@@ -211,8 +244,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.22
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.22
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.21] — 2026-07-17
@@ -227,8 +260,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.21
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.21
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.20] — 2026-07-18
@@ -238,8 +271,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.20
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.20
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.19] — 2026-07-18
@@ -250,8 +283,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.19
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.19
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.18] — 2026-07-18
@@ -274,8 +307,8 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.18
-docker pull ghcr.io/notfixingit3/l5s1:latest
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.18
+docker pull ghcr.io/<previous-owner>/l5s1:latest
 ```
 
 ## [0.0.1-beta.17] — 2026-07-18
@@ -285,7 +318,7 @@ docker pull ghcr.io/notfixingit3/l5s1:latest
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.17
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.17
 ```
 
 ## [0.0.1-beta.16] — 2026-07-17
@@ -297,7 +330,7 @@ docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.17
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.16
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.16
 ```
 
 ## [0.0.1-beta.15] — 2026-07-17
@@ -308,7 +341,7 @@ docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.16
 
 ### Images
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.15
+docker pull ghcr.io/<previous-owner>/l5s1:v0.0.1-beta.15
 ```
 
 ## [0.0.1-beta.14] — 2026-07-17

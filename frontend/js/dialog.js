@@ -233,27 +233,3 @@ function escapeText(s) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;");
 }
-
-/**
- * @returns {Promise<true>}
- */
-export function appAlert({ title = "Notice", message = "", confirmLabel = "OK" } = {}) {
-  const el = ensureRoot();
-  return new Promise((resolve) => {
-    resolveFn = () => resolve(true);
-    el.querySelector(".app-dialog-title").textContent = title;
-    const msg = el.querySelector(".app-dialog-message");
-    msg.textContent = message;
-    msg.hidden = !message;
-    el.querySelector(".app-dialog-field").hidden = true;
-    const cancel = el.querySelector(".app-dialog-cancel");
-    const confirmBtn = el.querySelector(".app-dialog-confirm");
-    cancel.hidden = true;
-    confirmBtn.textContent = confirmLabel;
-    confirmBtn.classList.remove("danger");
-    confirmBtn.classList.add("primary");
-    el.hidden = false;
-    document.body.classList.add("dialog-open");
-    confirmBtn.focus();
-  });
-}

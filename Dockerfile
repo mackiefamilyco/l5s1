@@ -2,11 +2,11 @@
 # L5S1 — multi-stage image (pure Go SQLite, CGO-free)
 # Tests run in CI (make test), not here — keeps multi-arch image builds fast.
 
-ARG VERSION=0.0.1-beta.35
+ARG VERSION=0.0.1-beta.36
 ARG COMMIT=dev
 ARG BUILD_TIME=unknown
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS build
 ARG VERSION
 ARG COMMIT
 ARG BUILD_TIME
@@ -61,7 +61,7 @@ LABEL org.opencontainers.image.title="L5S1 Health Registry" \
       org.opencontainers.image.description="Passwordless multi-condition health tracking PWA" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}" \
-      org.opencontainers.image.source="https://github.com/notfixingit3/l5s1"
+      org.opencontainers.image.source="https://github.com/mackiefamilyco/l5s1"
 
 ENV DATA_DIR=/data \
     DATABASE_DSN="file:/data/l5s1.db?cache=shared&mode=rwc" \

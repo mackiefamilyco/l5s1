@@ -9,12 +9,12 @@ Passwordless multi-condition health PWA: WebAuthn passkeys, patient logs, partne
 | Layer | Stack |
 |-------|--------|
 | API | Go 1.27.x, Gin, GORM |
-| DB | SQLite (pure Go `glebarez/sqlite`) locally; Postgres later optional |
+| DB | SQLite (pure Go `glebarez/sqlite`) only; no other driver is wired in |
 | Auth | `go-webauthn/webauthn` only — **no passwords** |
 | Frontend | Vanilla SPA under `frontend/` (no heavy framework); Node 24 for lint only |
-| Images | Multi-arch Docker → GHCR `ghcr.io/notfixingit3/l5s1`; runtime `debian:trixie-slim`, non-root `l5s1` user |
+| Images | Multi-arch Docker → GHCR `ghcr.io/mackiefamilyco/l5s1`; runtime `debian:trixie-slim`, non-root `l5s1` user |
 
-Repo: **https://github.com/notfixingit3/l5s1**  
+Repo: **https://github.com/mackiefamilyco/l5s1**  
 Live: **https://l5s1.com**  
 Branches: **`dev`** = app; **`main`** = thin landing README only.
 
@@ -36,12 +36,14 @@ make run       # host process, same ./data
 | Tag `v*-beta.*` | Yes | Yes (parallel native amd64 + arm64) |
 | `workflow_dispatch` | Yes | Yes |
 
+Dependabot (`.github/dependabot.yml`) opens weekly grouped minor/patch PRs against `dev` for Go modules, npm, GitHub Actions and Docker; Node stays on 24 LTS (ignore `>=25`).
+
 Container builds: **no QEMU** — matrix on `ubuntu-latest` + `ubuntu-24.04-arm`, then merge digests.  
 Dockerfile skips `go test` (CI / `make test` cover that). Expect ~3–6 min vs ~15–18 min QEMU multi-arch.
 
 When ready to release:
 
-1. Bump `VERSION` (e.g. `0.0.1-beta.35`)
+1. Bump `VERSION` (e.g. `0.0.1-beta.36`)
 2. Update `CHANGELOG.md`, defaults in `Dockerfile` / `version.go` / docs as needed
 3. Commit on `dev`
 4. `git tag -a v0.0.1-beta.N -m "…" && git push origin dev && git push origin v0.0.1-beta.N`
@@ -51,9 +53,9 @@ Image tags published on beta cut: `v0.0.1-beta.N`, `latest`, `dev` (alias of new
 
 ## Version display
 
-- Product version = clean string from `VERSION` / tag (e.g. `0.0.1-beta.35`)
+- Product version = clean string from `VERSION` / tag (e.g. `0.0.1-beta.36`)
 - Commit stamped **separately** via ldflags / `version.js`
-- Display: `v0.0.1-beta.35` or `v0.0.1-beta.35+abc1234`
+- Display: `v0.0.1-beta.36` or `v0.0.1-beta.36+abc1234`
 - **Never** bake `-g{sha}` into the version string *and* append `+{sha}` (doubled hash)
 
 ## WebAuthn / passkeys (critical)
