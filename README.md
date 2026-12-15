@@ -9,8 +9,8 @@
   <img src="branding/logo-lockup-readme.png" alt="L5S1" width="220" />
 </p>
 
-[![CI](https://github.com/notfixingit3/l5s1/actions/workflows/ci.yml/badge.svg)](https://github.com/notfixingit3/l5s1/actions/workflows/ci.yml)
-[![Container](https://github.com/notfixingit3/l5s1/actions/workflows/container.yml/badge.svg)](https://github.com/notfixingit3/l5s1/actions/workflows/container.yml)
+[![CI](https://github.com/mackiefamilyco/l5s1/actions/workflows/ci.yml/badge.svg)](https://github.com/mackiefamilyco/l5s1/actions/workflows/ci.yml)
+[![Container](https://github.com/mackiefamilyco/l5s1/actions/workflows/container.yml/badge.svg)](https://github.com/mackiefamilyco/l5s1/actions/workflows/container.yml)
 [![Website](https://img.shields.io/badge/web-l5s1.com-0d9488)](https://l5s1.com)
 
 ## About
@@ -37,17 +37,22 @@ L5S1 is a **passwordless progressive web app** for multi-condition health tracki
 
 Images build on **`v*-beta.*` tags only** (not every `dev` push).
 
+The repo moved to the **mackiefamilyco** org, so images published from the next
+beta tag onward live at `ghcr.io/mackiefamilyco/l5s1`. Until that tag is cut,
+pull the current images from `ghcr.io/notfixingit3/l5s1`. The old
+`ghcr.io/notfixingit3/l5s1` package stays as a rollback for now.
+
 | Tag | Meaning |
 |-----|---------|
-| `ghcr.io/notfixingit3/l5s1:v0.0.1-beta.35` | Immutable beta tag |
-| `ghcr.io/notfixingit3/l5s1:latest` | Newest beta tag |
-| `ghcr.io/notfixingit3/l5s1:dev` | Alias of newest beta |
-| `ghcr.io/notfixingit3/l5s1:sha-<short>` | Exact commit from that tag build |
+| `ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.35` | Immutable beta tag |
+| `ghcr.io/mackiefamilyco/l5s1:latest` | Newest beta tag |
+| `ghcr.io/mackiefamilyco/l5s1:dev` | Alias of newest beta |
+| `ghcr.io/mackiefamilyco/l5s1:sha-<short>` | Exact commit from that tag build |
 
 ### Run a tagged beta locally
 
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.35
+docker pull ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.35
 
 docker run --rm -p 8080:8080 \
   -e WEBAUTHN_RP_ID=localhost \
@@ -56,7 +61,7 @@ docker run --rm -p 8080:8080 \
   -e ALLOW_SIGNUPS=true \
   -e SEED_DEMO_ACCOUNTS=true \
   -v l5s1-data:/data \
-  ghcr.io/notfixingit3/l5s1:v0.0.1-beta.35
+  ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.35
 ```
 
 Open **http://localhost:8080** only (not `127.0.0.1`) so WebAuthn works.

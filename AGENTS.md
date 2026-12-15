@@ -12,9 +12,9 @@ Passwordless multi-condition health PWA: WebAuthn passkeys, patient logs, partne
 | DB | SQLite (pure Go `glebarez/sqlite`) locally; Postgres later optional |
 | Auth | `go-webauthn/webauthn` only — **no passwords** |
 | Frontend | Vanilla SPA under `frontend/` (no heavy framework); Node 24 for lint only |
-| Images | Multi-arch Docker → GHCR `ghcr.io/notfixingit3/l5s1`; runtime `debian:trixie-slim`, non-root `l5s1` user |
+| Images | Multi-arch Docker → GHCR `ghcr.io/mackiefamilyco/l5s1`; runtime `debian:trixie-slim`, non-root `l5s1` user |
 
-Repo: **https://github.com/notfixingit3/l5s1**  
+Repo: **https://github.com/mackiefamilyco/l5s1**  
 Live: **https://l5s1.com**  
 Branches: **`dev`** = app; **`main`** = thin landing README only.
 

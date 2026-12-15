@@ -4,7 +4,7 @@ Serves the published image at **https://l5s1.com** (and `www`).
 
 | Item | Value |
 |------|--------|
-| Image | `ghcr.io/notfixingit3/l5s1:latest` or pin `v0.0.1-beta.N` |
+| Image | `ghcr.io/mackiefamilyco/l5s1:latest` or pin `v0.0.1-beta.N` |
 | Data | Host bind `./data` → `/data` (SQLite) |
 | Network | external `lazyapp_me` (Traefik edge) |
 | TLS | Let's Encrypt via Traefik `certResolver=lets-encrypt` |
@@ -20,6 +20,8 @@ docker compose pull
 docker compose up -d
 curl -fsS https://l5s1.com/api/healthz
 ```
+
+The repo moved to the **mackiefamilyco** org; images published from the next beta tag onward live at `ghcr.io/mackiefamilyco/l5s1`. Until that tag is cut, pull the current images from `ghcr.io/notfixingit3/l5s1`. The old `ghcr.io/notfixingit3/l5s1` package stays as a rollback for now.
 
 Refresh after a new beta tag:
 

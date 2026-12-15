@@ -5,7 +5,7 @@
 
 services:
   app:
-    image: ghcr.io/notfixingit3/l5s1:${IMAGE_TAG:-v0.0.1-beta.35}
+    image: ghcr.io/mackiefamilyco/l5s1:${IMAGE_TAG:-v0.0.1-beta.35}
     container_name: l5s1
     ports:
       - "8080:8080"

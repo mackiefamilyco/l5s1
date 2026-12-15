@@ -6,6 +6,10 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 
 ## [Unreleased]
 
+### Changed
+- Repo moved from `notfixingit3/l5s1` to the **mackiefamilyco** org (`github.com/mackiefamilyco/l5s1`; GitHub redirects the old URL). Repo and image references in `AGENTS.md`, `README.md`, `README.dev.md`, `README.main.md`, `deploy/lazyapp/README.md`, the `Dockerfile` `image.source` label, `deploy/lazyapp/docker-compose.yml`, and `docker-compose.ghcr.yml` now use `mackiefamilyco/l5s1`.
+- New GHCR image path: beta tags cut after the move publish to `ghcr.io/mackiefamilyco/l5s1` (`container.yml` uses `IMAGE_NAME=${{ github.repository }}`). The old `ghcr.io/notfixingit3/l5s1` package stays as a rollback for now.
+
 ## [0.0.1-beta.35] — 2026-11-20
 
 ### Docs

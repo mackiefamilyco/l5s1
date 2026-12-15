@@ -11,9 +11,9 @@ Built for people managing overlapping conditions (e.g. stenosis, UC, blood press
 | | |
 |--|--|
 | **App** | [l5s1.com](https://l5s1.com) |
-| **Code** | Active work on [`dev`](https://github.com/notfixingit3/l5s1/tree/dev) · this branch is the landing pointer |
-| **Images** | [ghcr.io/notfixingit3/l5s1](https://github.com/notfixingit3/l5s1/pkgs/container/l5s1) |
-| **Current beta** | [`v0.0.1-beta.33`](https://github.com/notfixingit3/l5s1/releases/tag/v0.0.1-beta.33) |
+| **Code** | Active work on [`dev`](https://github.com/mackiefamilyco/l5s1/tree/dev) · this branch is the landing pointer |
+| **Images** | [ghcr.io/mackiefamilyco/l5s1](https://github.com/mackiefamilyco/l5s1/pkgs/container/l5s1) |
+| **Current beta** | [`v0.0.1-beta.33`](https://github.com/mackiefamilyco/l5s1/releases/tag/v0.0.1-beta.33) |
 
 ## What it does
 
@@ -26,16 +26,21 @@ Built for people managing overlapping conditions (e.g. stenosis, UC, blood press
 ## Run with Docker
 
 ```bash
-docker pull ghcr.io/notfixingit3/l5s1:v0.0.1-beta.33
+docker pull ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.33
 
 docker run --rm -p 8080:8080 \
   -e WEBAUTHN_RP_ID=localhost \
   -e WEBAUTHN_ORIGINS=http://localhost:8080 \
   -v l5s1-data:/data \
-  ghcr.io/notfixingit3/l5s1:v0.0.1-beta.33
+  ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.33
 ```
 
 Open **http://localhost:8080** (must be `localhost` for local passkeys).
+
+The repo moved to the **mackiefamilyco** org, so images published from the next
+beta tag onward live at `ghcr.io/mackiefamilyco/l5s1`. Until that tag is cut,
+pull the current images from `ghcr.io/notfixingit3/l5s1`. The old
+`ghcr.io/notfixingit3/l5s1` package stays as a rollback for now.
 
 | Image tag | Notes |
 |-----------|--------|
@@ -45,12 +50,12 @@ Open **http://localhost:8080** (must be `localhost` for local passkeys).
 ## Develop
 
 ```bash
-git clone -b dev git@github.com:notfixingit3/l5s1.git
+git clone -b dev git@github.com:mackiefamilyco/l5s1.git
 cd l5s1
 make up
 ```
 
-Full docs: [`dev` branch README](https://github.com/notfixingit3/l5s1/blob/dev/README.md) · [AGENTS.md](https://github.com/notfixingit3/l5s1/blob/dev/AGENTS.md)
+Full docs: [`dev` branch README](https://github.com/mackiefamilyco/l5s1/blob/dev/README.md) · [AGENTS.md](https://github.com/mackiefamilyco/l5s1/blob/dev/AGENTS.md)
 
 ## Sponsor
 
@@ -62,4 +67,4 @@ Pre-release / beta. APIs and schema may change until `v0.1.0`.
 
 ## License
 
-l5s1 is proprietary software of Mackie Family Co. LLC (SteadyHarden is its trade name). All rights reserved. See [LICENSE](https://github.com/notfixingit3/l5s1/blob/dev/LICENSE).
+l5s1 is proprietary software of Mackie Family Co. LLC (SteadyHarden is its trade name). All rights reserved. See [LICENSE](https://github.com/mackiefamilyco/l5s1/blob/dev/LICENSE).
