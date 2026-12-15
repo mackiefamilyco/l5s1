@@ -1,4 +1,4 @@
-.PHONY: up down rebuild logs test run data-backup data-reset dev help security gosec govulncheck lint-fe vet
+.PHONY: up down rebuild logs test run data-backup db-check data-reset dev help security gosec govulncheck lint-fe vet
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -42,11 +42,12 @@ run: ## Run API on host (uses ./data for SQLite — same passkeys as Docker if s
 		FRONTEND_DIR=../frontend WEBAUTHN_RP_ID=localhost \
 		WEBAUTHN_ORIGINS=http://localhost:8080 go run ./cmd/server
 
-data-backup: ## Snapshot SQLite (passkeys + logs) to data/backups/
-	mkdir -p data/backups
-	@ts=$$(date +%Y%m%d-%H%M%S); \
-	cp -a data/l5s1.db "data/backups/l5s1-$$ts.db" 2>/dev/null || true; \
-	echo "Backup: data/backups/l5s1-$$ts.db (if db existed)"
+data-backup: ## Atomic SQLite snapshot (VACUUM INTO, WAL-safe) to data/backups/
+	@if [ -f data/l5s1.db ]; then cd backend && go run ./cmd/dbbackup -db ../data/l5s1.db; \
+	else echo "No data/l5s1.db yet - nothing to back up."; fi
+
+db-check: ## Read-only foreign_key_check report (DB=path, default data/l5s1.db; use a COPY of live data)
+	cd backend && go run ./cmd/dbcheck -db $(or $(abspath $(DB)),$(abspath ../data/l5s1.db))
 
 data-reset: ## DANGER: delete local DB (all passkeys/users/logs)
 	@echo "This deletes ./data/l5s1.db and all registered passkeys."
