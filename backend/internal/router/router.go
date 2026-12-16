@@ -104,6 +104,8 @@ func New(d Deps) *gin.Engine {
 			a.GET("/last-visits/:pack", mw.RequireAuth(), authH.GetPackLastVisit)
 			a.PUT("/last-visits/:pack", mw.RequireAuth(), authH.PutPackLastVisit)
 			a.DELETE("/last-visits/:pack", mw.RequireAuth(), authH.DeletePackLastVisit)
+			a.GET("/doctor-questions", mw.RequireAuth(), authH.GetDoctorQuestions)
+			a.PUT("/doctor-questions", mw.RequireAuth(), authH.PutDoctorQuestions)
 			a.PATCH("/devices/:credId", mw.RequireAuth(), authH.RenameDevice)
 			a.DELETE("/devices/:credId", mw.RequireAuth(), authH.RevokeDevice)
 			// Multi-device bootstrap: mint short-lived codes on a trusted device
@@ -123,8 +125,12 @@ func New(d Deps) *gin.Engine {
 			logs.DELETE("/:id", healthH.DeleteLog)
 		}
 
-		// Active tags + user tag packs (must be signed in)
+		// Active tags + user favourites + user tag packs (must be signed in)
 		api.GET("/tags", mw.RequireAuth(), tagsH.ListActive)
+		api.GET("/tags/favorites", mw.RequireAuth(), tagsH.GetFavorites)
+		api.PUT("/tags/favorites", mw.RequireAuth(), tagsH.PutFavorites)
+		api.POST("/tags/favorites/:key", mw.RequireAuth(), tagsH.AddFavorite)
+		api.DELETE("/tags/favorites/:key", mw.RequireAuth(), tagsH.RemoveFavorite)
 		api.GET("/packs", mw.RequireAuth(), tagsH.ListPacks)
 		api.PUT("/packs", mw.RequireAuth(), tagsH.PutPacks)
 

@@ -66,6 +66,8 @@ func TestCombinedMigrationsFromBeta35AndBeta36Fixtures(t *testing.T) {
 		database.MigrationTagsPackKey,
 		database.MigrationHealthLogClientKey,
 		database.MigrationUserLastVisitByPack,
+		database.MigrationUserFavoriteTags,
+		database.MigrationUserDoctorQuestions,
 	}
 
 	for _, tc := range cases {
@@ -109,6 +111,8 @@ func TestCombinedMigrationsFromBeta35AndBeta36Fixtures(t *testing.T) {
 			require.True(t, db.Migrator().HasColumn(&models.Tag{}, "pack_key"))
 			require.True(t, db.Migrator().HasColumn(&models.HealthLog{}, "client_key"))
 			require.True(t, db.Migrator().HasColumn(&models.User{}, "last_visit_by_pack"))
+			require.True(t, db.Migrator().HasColumn(&models.User{}, "favorite_tags"))
+			require.True(t, db.Migrator().HasColumn(&models.User{}, "doctor_questions"))
 			var idxSQL string
 			require.NoError(t, db.Raw(`SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_health_logs_user_client_key'`).Row().Scan(&idxSQL))
 			require.Contains(t, strings.ToLower(idxSQL), "where client_key is not null")

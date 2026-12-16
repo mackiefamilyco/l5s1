@@ -1,5 +1,13 @@
+import { bindTablistKeyboard } from "./a11y.js";
 import { api } from "./api.js";
 import { appShareText } from "./dialog.js";
+import {
+  buildDoctorSheetModel,
+  MAX_DOCTOR_QUESTIONS,
+  normalizeDoctorQuestions,
+  renderDoctorSheetHTML,
+  sanitizeQuestionText,
+} from "./doctor-sheet.js";
 import {
   buildShareSummaryText,
   calendarDateInput,
@@ -44,6 +52,11 @@ export function loadClinicianSummary() {
   return ownSummaryView.load();
 }
 
+/** Reset cached summary/questions state when signing out. */
+export function resetClinicianState() {
+  ownSummaryView?.reset?.();
+}
+
 /**
  * Reusable Visit Summary renderer for both the user's own Summary tab
  * (readOnly: false) and a care partner's read-only view of a linked patient
@@ -55,7 +68,12 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
   let activePreset = "90";
   let activePackFilter = "all";
   let activePatientId = null;
+  let activeSubView = "summary"; // "summary" | "doctor"
   let lastSummary = null;
+  let doctorQuestions = [];
+  let questionsLoaded = false;
+  let editingQuestionIdx = -1;
+  let questionStatus = { text: "", error: false };
   let showAllTimeline = false;
   let effectiveLastVisitISO = null;
   let loadSeq = 0;
@@ -63,6 +81,7 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
   container.innerHTML = buildSummaryShellHTML(idPrefix, readOnly);
 
   const q = (sel) => container.querySelector(`[data-sum="${sel}"]`);
+  const viewTabsEl = q("view-tabs");
   const periodEl = q("period-label");
   const printMetaEl = q("print-meta");
   const presetsEl = q("presets");
@@ -81,6 +100,8 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
   const packFiltersEl = q("pack-filters");
   const errorEl = q("error");
   const bodyEl = q("body");
+  const doctorSheetEl = q("doctor-sheet");
+  const printBtnEl = q("btn-print");
   const overviewEl = q("overview");
   const trendChartSec = q("trend-chart-section");
   const trendChartEl = q("trend-chart");
@@ -90,6 +111,34 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
   const obsListEl = q("observations");
   const trendListEl = q("trend-list");
   const timelineFooterEl = q("timeline-footer");
+
+  function setSubView(nextView) {
+    activeSubView = nextView === "doctor" ? "doctor" : "summary";
+    const isDoc = activeSubView === "doctor";
+    container.classList.toggle("is-doctor-sheet", isDoc);
+    container.closest(".clin-card")?.classList.toggle("is-doctor-sheet", isDoc);
+    viewTabsEl?.querySelectorAll('button[role="tab"]').forEach((tab) => {
+      const on = tab.dataset.sumView === activeSubView;
+      tab.classList.toggle("active", on);
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+      tab.setAttribute("tabindex", on ? "0" : "-1");
+    });
+    if (bodyEl) bodyEl.hidden = isDoc || !lastSummary;
+    if (doctorSheetEl) doctorSheetEl.hidden = !isDoc || !lastSummary;
+    if (printBtnEl) {
+      printBtnEl.textContent = isDoc ? "Print doctor sheet" : "Print";
+    }
+    if (isDoc && lastSummary) {
+      renderDoctorSheet();
+    }
+  }
+
+  viewTabsEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-sum-view]");
+    if (!btn) return;
+    setSubView(btn.dataset.sumView);
+  });
+  bindTablistKeyboard(viewTabsEl, (tab) => setSubView(tab.dataset.sumView));
 
   // Wire Dates disclosure
   datesToggleBtn?.addEventListener("click", () => {
@@ -131,12 +180,152 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
 
   // Wire Print / Share
   q("btn-print")?.addEventListener("click", () => {
+    const isDoc = activeSubView === "doctor";
+    if (isDoc) {
+      document.body.classList.add("print-doctor-sheet");
+      window.addEventListener(
+        "afterprint",
+        () => document.body.classList.remove("print-doctor-sheet"),
+        { once: true }
+      );
+    }
     if (typeof onPrint === "function") onPrint();
     else window.print();
   });
   q("btn-share")?.addEventListener("click", () => {
     void shareSummary();
   });
+
+  // Wire Doctor sheet editable questions (own summary only)
+  if (!readOnly && doctorSheetEl) {
+    doctorSheetEl.addEventListener("click", (e) => {
+      if (e.target.closest("[data-ds-q-add]")) {
+        void addDoctorQuestion();
+        return;
+      }
+      const editBtn = e.target.closest("[data-ds-q-edit]");
+      if (editBtn) {
+        editingQuestionIdx = Number(editBtn.dataset.dsQEdit);
+        questionStatus = { text: "", error: false };
+        renderDoctorSheet();
+        doctorSheetEl.querySelector(`[data-ds-q-edit-input="${editingQuestionIdx}"]`)?.focus();
+        return;
+      }
+      const saveBtn = e.target.closest("[data-ds-q-save]");
+      if (saveBtn) {
+        void saveEditedDoctorQuestion(Number(saveBtn.dataset.dsQSave));
+        return;
+      }
+      if (e.target.closest("[data-ds-q-cancel]")) {
+        editingQuestionIdx = -1;
+        renderDoctorSheet();
+        return;
+      }
+      const remBtn = e.target.closest("[data-ds-q-remove]");
+      if (remBtn) {
+        void removeDoctorQuestion(Number(remBtn.dataset.dsQRemove));
+      }
+    });
+    doctorSheetEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.matches("[data-ds-q-new]")) {
+        e.preventDefault();
+        void addDoctorQuestion();
+      } else if (e.key === "Enter" && e.target.matches("[data-ds-q-edit-input]")) {
+        e.preventDefault();
+        void saveEditedDoctorQuestion(Number(e.target.dataset.dsQEditInput));
+      } else if (e.key === "Escape" && e.target.matches("[data-ds-q-edit-input]")) {
+        e.preventDefault();
+        editingQuestionIdx = -1;
+        renderDoctorSheet();
+      }
+    });
+  }
+
+  function renderDoctorSheet() {
+    if (!doctorSheetEl || !lastSummary) return;
+    const model = buildDoctorSheetModel(lastSummary, doctorQuestions, { labelForTag });
+    doctorSheetEl.innerHTML = renderDoctorSheetHTML(model, {
+      readOnly,
+      editingIndex: editingQuestionIdx,
+      statusText: questionStatus.text,
+      statusError: questionStatus.error,
+      idPrefix,
+    });
+  }
+
+  async function loadDoctorQuestions() {
+    if (readOnly) {
+      doctorQuestions = [];
+      questionsLoaded = true;
+      return;
+    }
+    try {
+      const data = await api("/api/auth/doctor-questions");
+      doctorQuestions = normalizeDoctorQuestions(data?.questions || []);
+      questionsLoaded = true;
+    } catch {
+      /* keep existing local copy if fetch fails */
+    }
+  }
+
+  async function persistDoctorQuestions(nextList, successMsg) {
+    const cleaned = normalizeDoctorQuestions(nextList);
+    questionStatus = { text: "Saving…", error: false };
+    renderDoctorSheet();
+    try {
+      const res = await api("/api/auth/doctor-questions", {
+        method: "PUT",
+        body: { questions: cleaned },
+      });
+      doctorQuestions = normalizeDoctorQuestions(res?.questions || cleaned);
+      editingQuestionIdx = -1;
+      questionStatus = { text: successMsg, error: false };
+      renderDoctorSheet();
+    } catch (err) {
+      questionStatus = { text: err?.message || "Could not save questions", error: true };
+      renderDoctorSheet();
+    }
+  }
+
+  async function addDoctorQuestion() {
+    const input = doctorSheetEl?.querySelector("[data-ds-q-new]");
+    const text = sanitizeQuestionText(input?.value || "");
+    if (!text) {
+      questionStatus = { text: "Type a question first.", error: true };
+      renderDoctorSheet();
+      doctorSheetEl?.querySelector("[data-ds-q-new]")?.focus();
+      return;
+    }
+    if (doctorQuestions.length >= MAX_DOCTOR_QUESTIONS) {
+      questionStatus = {
+        text: `You can save up to ${MAX_DOCTOR_QUESTIONS} questions.`,
+        error: true,
+      };
+      renderDoctorSheet();
+      return;
+    }
+    await persistDoctorQuestions([...doctorQuestions, text], "Question added");
+    doctorSheetEl?.querySelector("[data-ds-q-new]")?.focus();
+  }
+
+  async function saveEditedDoctorQuestion(idx) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= doctorQuestions.length) return;
+    const input = doctorSheetEl?.querySelector(`[data-ds-q-edit-input="${idx}"]`);
+    const text = sanitizeQuestionText(input?.value || "");
+    if (!text) {
+      await removeDoctorQuestion(idx);
+      return;
+    }
+    const next = [...doctorQuestions];
+    next[idx] = text;
+    await persistDoctorQuestions(next, "Question updated");
+  }
+
+  async function removeDoctorQuestion(idx) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= doctorQuestions.length) return;
+    const next = doctorQuestions.filter((_, i) => i !== idx);
+    await persistDoctorQuestions(next, "Question removed");
+  }
 
   // Wire condition focus chips
   packFiltersEl?.addEventListener("click", (e) => {
@@ -335,7 +524,13 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
         errorEl.hidden = true;
         errorEl.textContent = "";
       }
-      if (bodyEl) bodyEl.hidden = false;
+      if (!questionsLoaded) {
+        await loadDoctorQuestions();
+        if (seq !== loadSeq) return;
+      }
+      const isDoc = activeSubView === "doctor";
+      if (bodyEl) bodyEl.hidden = isDoc;
+      if (doctorSheetEl) doctorSheetEl.hidden = !isDoc;
 
       renderPackFilters(data.pack_filters);
       if (data.pack_filter) {
@@ -464,6 +659,9 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
 
       // Timeline with "Showing 40 of N — Show all"
       renderTimeline(data);
+
+      // Keep one-page Doctor sheet in sync with latest summary data
+      renderDoctorSheet();
     } catch (err) {
       if (seq !== loadSeq) return;
       lastSummary = null;
@@ -472,6 +670,7 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
         errorEl.textContent = err.message || "Could not load summary";
       }
       if (bodyEl) bodyEl.hidden = true;
+      if (doctorSheetEl) doctorSheetEl.hidden = true;
     }
   }
 
@@ -601,8 +800,17 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
     return refresh();
   }
 
+  function reset() {
+    lastSummary = null;
+    doctorQuestions = [];
+    questionsLoaded = false;
+    editingQuestionIdx = -1;
+    questionStatus = { text: "", error: false };
+    setSubView("summary");
+  }
+
   syncPresetUI();
-  return { load, refresh };
+  return { load, refresh, reset };
 }
 
 function buildSummaryShellHTML(idPrefix, readOnly) {
@@ -625,9 +833,19 @@ function buildSummaryShellHTML(idPrefix, readOnly) {
       </div>
     `;
 
+  const summaryTabId = `${escapeAttr(idPrefix)}-tab-summary`;
+  const doctorTabId = `${escapeAttr(idPrefix)}-tab-doctor`;
+  const summaryPaneId = `${escapeAttr(idPrefix)}-pane-summary`;
+  const doctorPaneId = `${escapeAttr(idPrefix)}-pane-doctor`;
+
   return `
-    <p class="period-label" data-sum="period-label">Last 90 days</p>
-    <p class="clin-print-meta print-only" data-sum="print-meta" hidden></p>
+    <div class="clin-view-tabs no-print" data-sum="view-tabs" role="tablist" aria-label="Summary format">
+      <button type="button" class="clin-view-tab active" id="${summaryTabId}" role="tab" aria-selected="true" aria-controls="${summaryPaneId}" tabindex="0" data-sum-view="summary">Visit summary</button>
+      <button type="button" class="clin-view-tab" id="${doctorTabId}" role="tab" aria-selected="false" aria-controls="${doctorPaneId}" tabindex="-1" data-sum-view="doctor">Doctor sheet</button>
+    </div>
+
+    <p class="period-label no-print-doctor" data-sum="period-label">Last 90 days</p>
+    <p class="clin-print-meta print-only no-print-doctor" data-sum="print-meta" hidden></p>
 
     <div class="clin-toolbar no-print">
       <div class="clin-presets" data-sum="presets" role="group" aria-label="Date range">
@@ -661,7 +879,7 @@ function buildSummaryShellHTML(idPrefix, readOnly) {
 
     <p class="status error" role="alert" data-sum="error" hidden></p>
 
-    <div data-sum="body">
+    <div id="${summaryPaneId}" role="tabpanel" aria-labelledby="${summaryTabId}" data-sum="body">
       <div class="section-title clin-first-section"><h3>Overview</h3></div>
       <div class="summary-grid" data-sum="overview"></div>
 
@@ -683,6 +901,8 @@ function buildSummaryShellHTML(idPrefix, readOnly) {
       <ul class="entry-list" data-sum="trend-list"></ul>
       <div class="timeline-footer" data-sum="timeline-footer" hidden></div>
     </div>
+
+    <div id="${doctorPaneId}" role="tabpanel" aria-labelledby="${doctorTabId}" data-sum="doctor-sheet" class="doctor-sheet-wrap" hidden></div>
   `;
 }
 

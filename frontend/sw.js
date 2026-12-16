@@ -15,6 +15,8 @@ const PRECACHE = [
   "/js/patient.js",
   "/js/partner.js",
   "/js/clinician.js",
+  "/js/doctor-sheet.js",
+  "/js/ios-install.js",
   "/js/profile.js",
   "/js/admin.js",
   "/js/tags.js",

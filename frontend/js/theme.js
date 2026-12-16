@@ -4,6 +4,7 @@
  */
 
 export const THEME_STORAGE_KEY = "l5s1-theme";
+export const TEXT_SIZE_STORAGE_KEY = "l5s1-text-size";
 
 export const THEME_COLORS = {
   light: "#0d9488",
@@ -81,11 +82,54 @@ export function setThemePreference(pref) {
   return applyTheme(norm);
 }
 
+/** Normalize a stored or user-supplied text size preference to "normal" | "large". */
+export function normalizeTextSizePref(raw) {
+  const v = String(raw || "").trim().toLowerCase();
+  if (v === "large") return "large";
+  return "normal";
+}
+
+/** Read stored text size preference from localStorage (defaults to "normal"). */
+export function readTextSizePreference(storage = globalThis?.localStorage) {
+  try {
+    return normalizeTextSizePref(storage?.getItem?.(TEXT_SIZE_STORAGE_KEY));
+  } catch {
+    return "normal";
+  }
+}
+
+/** Persist text size preference to localStorage. */
+export function writeTextSizePreference(pref, storage = globalThis?.localStorage) {
+  const norm = normalizeTextSizePref(pref);
+  try {
+    storage?.setItem?.(TEXT_SIZE_STORAGE_KEY, norm);
+  } catch {
+    /* ignore storage failures */
+  }
+  return norm;
+}
+
+/** Apply text size preference to <html>. */
+export function applyTextSize(pref = readTextSizePreference()) {
+  const norm = normalizeTextSizePref(pref);
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.dataset.textSize = norm;
+  }
+  return norm;
+}
+
+/** Save and immediately apply a text size preference. */
+export function setTextSizePreference(pref) {
+  const norm = writeTextSizePreference(pref);
+  return applyTextSize(norm);
+}
+
 let mediaBound = false;
 
 /** Subscribe to prefers-color-scheme changes so "auto" updates live. */
 export function initThemeSync(onUpdate) {
   const current = applyTheme();
+  applyTextSize();
   if (mediaBound || typeof window === "undefined" || !window.matchMedia) {
     return current;
   }

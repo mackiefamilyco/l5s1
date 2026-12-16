@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-webauthn/webauthn/protocol"
@@ -888,6 +889,96 @@ func (h *AuthHandler) DeletePackLastVisit(c *gin.Context) {
 		"date":               nil,
 		"last_visit_at":      user.LastVisitAt,
 		"last_visit_by_pack": byPack,
+	})
+}
+
+const (
+	maxDoctorQuestions     = 20
+	maxDoctorQuestionChars = 300
+)
+
+// sanitizeDoctorQuestion collapses control characters and newlines into single
+// spaces and trims surrounding whitespace.
+func sanitizeDoctorQuestion(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	lastSpace := false
+	for _, r := range raw {
+		if r == '\n' || r == '\r' || r == '\t' || unicode.IsControl(r) {
+			if !lastSpace {
+				b.WriteByte(' ')
+				lastSpace = true
+			}
+			continue
+		}
+		if unicode.IsSpace(r) {
+			if !lastSpace {
+				b.WriteByte(' ')
+				lastSpace = true
+			}
+			continue
+		}
+		b.WriteRune(r)
+		lastSpace = false
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// GetDoctorQuestions returns the signed-in user's saved "questions to ask" list
+// for the one-page doctor sheet.
+// GET /api/auth/doctor-questions
+func (h *AuthHandler) GetDoctorQuestions(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	var user models.User
+	if err := h.DB.Select("id", "doctor_questions").First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"questions": models.ParseDoctorQuestions(user.DoctorQuestions),
+	})
+}
+
+// PutDoctorQuestions replaces the signed-in user's "questions to ask" list.
+// Body: { "questions": ["Ask about physical therapy", "..."] }
+// PUT /api/auth/doctor-questions
+func (h *AuthHandler) PutDoctorQuestions(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	var req struct {
+		Questions []string `json:"questions"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Questions == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "questions array required"})
+		return
+	}
+	cleaned := make([]string, 0, len(req.Questions))
+	for _, raw := range req.Questions {
+		q := sanitizeDoctorQuestion(raw)
+		if q == "" {
+			continue
+		}
+		if utf8.RuneCountInString(q) > maxDoctorQuestionChars {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "each question must be 300 characters or fewer"})
+			return
+		}
+		cleaned = append(cleaned, q)
+	}
+	if len(cleaned) > maxDoctorQuestions {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "too many questions (max 20)"})
+		return
+	}
+	encoded, err := models.EncodeDoctorQuestions(cleaned)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "encode questions failed"})
+		return
+	}
+	if err := h.DB.Model(&models.User{}).Where("id = ?", userID).Update("doctor_questions", encoded).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "save questions failed"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":    "ok",
+		"questions": cleaned,
 	})
 }
 

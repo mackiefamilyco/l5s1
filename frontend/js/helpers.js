@@ -54,14 +54,15 @@ export function localDateInput(d = new Date()) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** Stable signature of a /api/tags payload (changes only when the catalog does). */
+/** Stable signature of a /api/tags payload (changes only when the catalog or favourites change). */
 export function catalogSignature(data) {
   if (!data) return "";
   const groups = Array.isArray(data.groups)
     ? data.groups.map((g) => [g.key, (g.tags || []).map((t) => `${t.key}:${t.label || ""}`)])
     : null;
   const flat = (data.tags || []).map((t) => `${t.key}:${t.label || ""}`);
-  return JSON.stringify([groups, flat, Boolean(data.only_general)]);
+  const favs = Array.isArray(data.favorite_tags) ? data.favorite_tags.map(String) : [];
+  return JSON.stringify([groups, flat, Boolean(data.only_general), favs]);
 }
 
 /** Run `fn` unless `state.busy`; toggles busy around it. Returns undefined if skipped. */
@@ -281,6 +282,79 @@ export function painReadoutText(level) {
   if (!Number.isFinite(n) || n < 0 || n > 10) return "—";
   if (n === 0) return "No pain";
   return String(n);
+}
+
+const PAIN_WORD_LABELS = {
+  0: "No pain (check-in)",
+  1: "Mild — very light",
+  2: "Mild — light",
+  3: "Mild — noticeable",
+  4: "Moderate — distracting",
+  5: "Moderate — hard to ignore",
+  6: "Moderate — limits activity",
+  7: "Severe — hard to focus",
+  8: "Severe — very intense",
+  9: "Severe — overwhelming",
+  10: "Severe — worst possible",
+};
+
+/** Plain-language meaning for a pain level (0..10), so meaning isn't conveyed by color alone. */
+export function painWordLabel(level) {
+  if (level === null || level === undefined || level === "") return "";
+  const n = Number(level);
+  if (!Number.isInteger(n) || n < 0 || n > 10) return "";
+  return PAIN_WORD_LABELS[n] || "";
+}
+
+/** Accessible radio option label combining number and plain-language meaning. */
+export function painAriaLabel(level) {
+  const n = Number(level);
+  if (!Number.isInteger(n) || n < 0 || n > 10) return "";
+  const words = PAIN_WORD_LABELS[n] || "";
+  return words ? `${n} — ${words}` : String(n);
+}
+
+/**
+ * Pick the most recent self-authored check-in across server logs and pending
+ * offline-queue items (ignoring partner observations). Used by "Repeat last".
+ */
+export function pickMostRecentEntry(serverLogs = [], pendingQueue = []) {
+  let best = null;
+  let bestTs = -Infinity;
+
+  const consider = (candidate, rawTime) => {
+    if (!candidate) return;
+    const pain = Number(candidate.pain_level);
+    if (!isValidPainSelection(pain)) return;
+    const parsed = rawTime ? Date.parse(rawTime) : NaN;
+    const ts = Number.isFinite(parsed) ? parsed : 0;
+    if (!best || ts >= bestTs) {
+      bestTs = ts;
+      best = {
+        pain_level: pain,
+        short_notes: String(candidate.short_notes || ""),
+        tags: String(candidate.tags || ""),
+        created_at: rawTime || "",
+      };
+    }
+  };
+
+  if (Array.isArray(serverLogs)) {
+    for (const l of serverLogs) {
+      if (!l || l.is_observation) continue;
+      consider(l, l.created_at);
+    }
+  }
+
+  if (Array.isArray(pendingQueue)) {
+    for (const item of pendingQueue) {
+      const p = item?.payload;
+      if (!p) continue;
+      consider(p, p.created_at || item.queued_at);
+    }
+  }
+
+  return best;
 }
 
 /** True when a valid integer pain selection (0..10) has been chosen. */

@@ -34,7 +34,13 @@ type User struct {
 	LastVisitAt *time.Time `json:"last_visit_at,omitempty"`
 	// LastVisitByPack stores optional per-condition last-visit calendar dates
 	// as a JSON object mapping pack key -> "YYYY-MM-DD" (NULL when unset).
-	LastVisitByPack *string         `gorm:"type:text" json:"-"`
+	LastVisitByPack *string `gorm:"type:text" json:"-"`
+	// FavoriteTags stores the user's pinned/favourite tag keys as a JSON array
+	// of strings (NULL when empty).
+	FavoriteTags *string `gorm:"type:text" json:"-"`
+	// DoctorQuestions stores the user's editable "questions to ask" list for the
+	// one-page doctor sheet as a JSON array of strings (NULL when empty).
+	DoctorQuestions *string         `gorm:"type:text" json:"-"`
 	CreatedAt       time.Time       `json:"created_at"`
 	Credentials   []Credential    `gorm:"foreignKey:UserID" json:"credentials,omitempty"`
 	PartnerAccess []PartnerAccess `gorm:"foreignKey:PatientID" json:"partner_access,omitempty"`
@@ -79,6 +85,100 @@ func EncodeLastVisitByPack(m map[string]string) (*string, error) {
 		return nil, nil
 	}
 	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	s := string(b)
+	return &s, nil
+}
+
+// ParseFavoriteTags decodes users.favorite_tags into a deduplicated, non-nil
+// slice of lowercase tag keys. NULL, empty, or malformed values decode to [].
+func ParseFavoriteTags(raw *string) []string {
+	out := []string{}
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return out
+	}
+	var decoded []string
+	if err := json.Unmarshal([]byte(*raw), &decoded); err != nil {
+		return out
+	}
+	seen := make(map[string]struct{}, len(decoded))
+	for _, k := range decoded {
+		k = strings.ToLower(strings.TrimSpace(k))
+		if k == "" {
+			continue
+		}
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		out = append(out, k)
+	}
+	return out
+}
+
+// EncodeFavoriteTags encodes a slice of tag keys as a nullable JSON array
+// column value (nil when empty), preserving order and removing duplicates.
+func EncodeFavoriteTags(keys []string) (*string, error) {
+	cleaned := make([]string, 0, len(keys))
+	seen := make(map[string]struct{}, len(keys))
+	for _, k := range keys {
+		k = strings.ToLower(strings.TrimSpace(k))
+		if k == "" {
+			continue
+		}
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		cleaned = append(cleaned, k)
+	}
+	if len(cleaned) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(cleaned)
+	if err != nil {
+		return nil, err
+	}
+	s := string(b)
+	return &s, nil
+}
+
+// ParseDoctorQuestions decodes users.doctor_questions into a non-nil slice of
+// trimmed non-empty question lines. NULL, empty, or malformed values decode to [].
+func ParseDoctorQuestions(raw *string) []string {
+	out := []string{}
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return out
+	}
+	var decoded []string
+	if err := json.Unmarshal([]byte(*raw), &decoded); err != nil {
+		return out
+	}
+	for _, q := range decoded {
+		q = strings.TrimSpace(q)
+		if q != "" {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// EncodeDoctorQuestions encodes a slice of question lines as a nullable JSON
+// array column value (nil when empty).
+func EncodeDoctorQuestions(questions []string) (*string, error) {
+	cleaned := make([]string, 0, len(questions))
+	for _, q := range questions {
+		q = strings.TrimSpace(q)
+		if q != "" {
+			cleaned = append(cleaned, q)
+		}
+	}
+	if len(cleaned) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(cleaned)
 	if err != nil {
 		return nil, err
 	}

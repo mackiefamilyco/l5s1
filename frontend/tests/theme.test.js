@@ -1,12 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  TEXT_SIZE_STORAGE_KEY,
   THEME_COLORS,
   THEME_STORAGE_KEY,
+  normalizeTextSizePref,
   normalizeThemePref,
+  readTextSizePreference,
   readThemePreference,
   resolveTheme,
   themeColorFor,
+  writeTextSizePreference,
   writeThemePreference,
 } from "../js/theme.js";
 
@@ -56,4 +60,33 @@ test("readThemePreference and writeThemePreference round-trip and tolerate stora
   };
   assert.equal(readThemePreference(brokenStorage), "auto");
   assert.equal(writeThemePreference("dark", brokenStorage), "dark");
+});
+
+test("text size preference normalizes, persists, and tolerates storage errors", () => {
+  assert.equal(normalizeTextSizePref("large"), "large");
+  assert.equal(normalizeTextSizePref(" LARGE "), "large");
+  assert.equal(normalizeTextSizePref("normal"), "normal");
+  assert.equal(normalizeTextSizePref("huge"), "normal");
+  assert.equal(normalizeTextSizePref(null), "normal");
+
+  const bag = new Map();
+  const fakeStorage = {
+    getItem: (k) => (bag.has(k) ? bag.get(k) : null),
+    setItem: (k, v) => bag.set(k, String(v)),
+  };
+  assert.equal(readTextSizePreference(fakeStorage), "normal");
+  assert.equal(writeTextSizePreference("large", fakeStorage), "large");
+  assert.equal(bag.get(TEXT_SIZE_STORAGE_KEY), "large");
+  assert.equal(readTextSizePreference(fakeStorage), "large");
+
+  const brokenStorage = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("quota");
+    },
+  };
+  assert.equal(readTextSizePreference(brokenStorage), "normal");
+  assert.equal(writeTextSizePreference("large", brokenStorage), "large");
 });
