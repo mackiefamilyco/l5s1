@@ -5,15 +5,24 @@ import {
   catalogSignature,
   isValidPainSelection,
   localDatetimeToUTCISO,
+  painAriaLabel,
   painBand,
   painLabel,
   painReadoutText,
+  painWordLabel,
+  pickMostRecentEntry,
   runExclusive,
   toLocalDatetimeMinute,
 } from "./helpers.js";
 import { createOfflineQueue } from "./offline-queue.js";
-import { countSelected, headerText, isCollapsible, startsExpanded } from "./tag-groups.js";
-import { ensureTagCatalog, formatWhen, painBadge, renderTagBadges } from "./tags.js";
+import {
+  countSelected,
+  headerText,
+  isCollapsible,
+  prependFavoritesGroup,
+  startsExpanded,
+} from "./tag-groups.js";
+import { ensureTagCatalog, formatWhen, painBadge, parseTagKeys, renderTagBadges } from "./tags.js";
 
 const selectedTags = new Set();
 const editSelectedTags = new Set();
@@ -23,6 +32,10 @@ let editingLogId = null;
 let openSwipeEl = null;
 let renderedSig = ""; // signature of the catalog currently drawn in #tag-picker
 let loadSeq = 0;
+let lastServerLogs = [];
+let lastTagsData = null;
+let favoriteEditMode = false;
+const favSaving = new Set();
 const saveState = { busy: false };
 const editSaveState = { busy: false };
 const deleting = new Set();
@@ -43,6 +56,7 @@ export function setPatientCurrentUser(userId, opts = {}) {
     onAuthRequiredCb = opts.onAuthRequired;
   }
   renderOfflineQueueUI();
+  updateRepeatLastButton();
 }
 
 const SWIPE_THRESHOLD = 72;
@@ -50,10 +64,20 @@ const SWIPE_MAX = 96;
 
 /**
  * Wire a pain tap-grid radiogroup container (buttons with data-pain="0".."10").
- * Supports pointer clicks and keyboard arrow/Home/End navigation.
+ * Supports pointer clicks and keyboard arrow/Home/End navigation, and exposes
+ * plain-language meaning alongside the chosen number for all users and screen readers.
  */
-export function createPainPicker(container, readout) {
+export function createPainPicker(container, readout, wordLabelEl = null) {
   let selected = null;
+  const wordEl = wordLabelEl || container?.querySelector(".pain-word-label") || null;
+
+  if (container) {
+    container.querySelectorAll("button[data-pain]").forEach((btn) => {
+      const val = Number(btn.dataset.pain);
+      const label = painAriaLabel(val);
+      if (label) btn.setAttribute("aria-label", label);
+    });
+  }
 
   function render() {
     if (!container) return;
@@ -63,9 +87,15 @@ export function createPainPicker(container, readout) {
       btn.setAttribute("aria-checked", isOn ? "true" : "false");
       btn.classList.toggle("selected", isOn);
     });
+    const band = selected === null ? "none" : painBand(selected);
     if (readout) {
       readout.textContent = painReadoutText(selected);
-      readout.dataset.level = selected === null ? "none" : painBand(selected);
+      readout.dataset.level = band;
+    }
+    if (wordEl) {
+      const words = painWordLabel(selected);
+      wordEl.textContent = words || "Choose a level (1–10) or No pain";
+      wordEl.dataset.level = band;
     }
   }
 
@@ -253,16 +283,23 @@ export function initPatient() {
     const btn = e.target.closest("button[data-tag]");
     if (!btn) return;
     const tag = btn.dataset.tag;
+    if (favoriteEditMode) {
+      void toggleFavoriteTag(tag);
+      return;
+    }
     if (selectedTags.has(tag)) {
       selectedTags.delete(tag);
-      btn.classList.remove("selected");
-      btn.setAttribute("aria-pressed", "false");
     } else {
       selectedTags.add(tag);
-      btn.classList.add("selected");
-      btn.setAttribute("aria-pressed", "true");
     }
-    updateGroupCount(btn.closest(".tag-group"), selectedTags);
+    syncTagSelectionUI(document.getElementById("tag-picker"), selectedTags);
+  });
+
+  document.getElementById("btn-edit-favorites")?.addEventListener("click", () => {
+    setFavoriteEditMode(!favoriteEditMode);
+  });
+  document.getElementById("btn-repeat-last")?.addEventListener("click", () => {
+    void repeatLastEntry();
   });
 
   document.getElementById("btn-save-log")?.addEventListener("click", saveLog);
@@ -399,15 +436,16 @@ export async function loadTags() {
     await ensureTagCatalog();
     const data = await api("/api/tags");
     if (seq !== loadSeq) return; // a newer refresh superseded this one
-    const sig = catalogSignature(data);
+    lastTagsData = data;
+    const sig = catalogSignature(data) + `|favEdit=${favoriteEditMode ? 1 : 0}`;
     if (sig === renderedSig && picker.querySelector(".tag-group, .tag-group-chips")) return;
-    const openState = new Map();
-    picker.querySelectorAll(".tag-group--collapsible").forEach((g) => {
-      const t = g.querySelector(".tag-group-toggle");
-      if (t) openState.set(g.dataset.pack, t.getAttribute("aria-expanded") === "true");
-    });
+    const openState = captureOpenGroups(picker);
     pruneSelection(data);
-    picker.innerHTML = renderTagPickerHTML(data, { selected: selectedTags, openState });
+    picker.innerHTML = renderTagPickerHTML(data, {
+      selected: selectedTags,
+      openState,
+      favEditMode: favoriteEditMode,
+    });
     renderedSig = sig;
   } catch {
     if (seq !== loadSeq) return;
@@ -415,6 +453,148 @@ export async function loadTags() {
       picker.innerHTML = `<span class="muted">Could not load tags</span>`;
       renderedSig = "";
     }
+  }
+}
+
+function captureOpenGroups(picker) {
+  const openState = new Map();
+  picker?.querySelectorAll(".tag-group--collapsible").forEach((g) => {
+    const t = g.querySelector(".tag-group-toggle");
+    if (t) openState.set(g.dataset.pack, t.getAttribute("aria-expanded") === "true");
+  });
+  return openState;
+}
+
+function setFavoriteEditMode(on) {
+  favoriteEditMode = Boolean(on);
+  const btn = document.getElementById("btn-edit-favorites");
+  const hint = document.getElementById("tag-fav-hint");
+  if (btn) {
+    btn.setAttribute("aria-pressed", favoriteEditMode ? "true" : "false");
+    btn.classList.toggle("active", favoriteEditMode);
+    btn.textContent = favoriteEditMode ? "Done" : "★ Favourites";
+  }
+  if (hint) hint.hidden = !favoriteEditMode;
+  const picker = document.getElementById("tag-picker");
+  if (picker && lastTagsData) {
+    const openState = captureOpenGroups(picker);
+    // When entering favourite-edit mode, expand all pack groups so any tag is easy to pin.
+    if (favoriteEditMode) {
+      for (const g of lastTagsData.groups || []) {
+        if (isCollapsible(g.key)) openState.set(g.key, true);
+      }
+    }
+    picker.innerHTML = renderTagPickerHTML(lastTagsData, {
+      selected: selectedTags,
+      openState,
+      favEditMode: favoriteEditMode,
+    });
+    renderedSig = catalogSignature(lastTagsData) + `|favEdit=${favoriteEditMode ? 1 : 0}`;
+  }
+}
+
+async function toggleFavoriteTag(key) {
+  if (!key || favSaving.has(key)) return;
+  favSaving.add(key);
+  const status = document.getElementById("log-status");
+  const currentFavs = Array.isArray(lastTagsData?.favorite_tags) ? lastTagsData.favorite_tags : [];
+  const isFav = currentFavs.includes(key);
+  try {
+    const res = await api(`/api/tags/favorites/${encodeURIComponent(key)}`, {
+      method: isFav ? "DELETE" : "POST",
+    });
+    const nextFavs = Array.isArray(res?.favorite_tags) ? res.favorite_tags : currentFavs;
+    if (lastTagsData) {
+      lastTagsData = { ...lastTagsData, favorite_tags: nextFavs };
+      const picker = document.getElementById("tag-picker");
+      if (picker) {
+        const openState = captureOpenGroups(picker);
+        picker.innerHTML = renderTagPickerHTML(lastTagsData, {
+          selected: selectedTags,
+          openState,
+          favEditMode: favoriteEditMode,
+        });
+        renderedSig = catalogSignature(lastTagsData) + `|favEdit=${favoriteEditMode ? 1 : 0}`;
+      }
+    }
+    if (status) {
+      status.classList.remove("error");
+      status.textContent = isFav ? "Removed from Favourites" : "Pinned to Favourites";
+    }
+  } catch (err) {
+    if (status) {
+      status.textContent = err?.message || "Could not update Favourites";
+      status.classList.add("error");
+    }
+  } finally {
+    favSaving.delete(key);
+  }
+}
+
+function getMostRecentEntry() {
+  const pending = currentUserId ? offlineQueue.listPending(currentUserId) : [];
+  return pickMostRecentEntry(lastServerLogs, pending);
+}
+
+function updateRepeatLastButton() {
+  const wrap = document.getElementById("repeat-last-wrap");
+  const btn = document.getElementById("btn-repeat-last");
+  const hasEntry = Boolean(getMostRecentEntry());
+  if (wrap) wrap.hidden = !hasEntry;
+  if (btn) btn.disabled = !hasEntry;
+}
+
+async function repeatLastEntry() {
+  const status = document.getElementById("log-status");
+  let entry = getMostRecentEntry();
+  if (!entry) {
+    try {
+      const data = await api("/api/logs?limit=20");
+      lastServerLogs = data.logs || [];
+      entry = getMostRecentEntry();
+      updateRepeatLastButton();
+    } catch {
+      if (status) {
+        status.textContent = "Could not load your last entry right now.";
+        status.classList.add("error");
+      }
+      return;
+    }
+  }
+  if (!entry) {
+    if (status) {
+      status.textContent = "No earlier entry to repeat yet.";
+      status.classList.remove("error");
+    }
+    return;
+  }
+
+  // Exit favourite-edit mode if active so the user clearly sees selected tags.
+  if (favoriteEditMode) setFavoriteEditMode(false);
+
+  // Pre-fill pain level, notes, and tags — never overwrite backdating ("When") and never auto-save.
+  mainPainPicker?.setValue(entry.pain_level);
+  const notesEl = document.getElementById("log-notes");
+  if (notesEl) notesEl.value = entry.short_notes || "";
+
+  selectedTags.clear();
+  const picker = document.getElementById("tag-picker");
+  const availableKeys = new Set();
+  picker?.querySelectorAll("button[data-tag]").forEach((b) => {
+    if (b.dataset.tag) availableKeys.add(b.dataset.tag);
+  });
+  for (const key of parseTagKeys(entry.tags)) {
+    if (!availableKeys.size || availableKeys.has(key)) {
+      selectedTags.add(key);
+    }
+  }
+  if (picker) {
+    syncTagSelectionUI(picker, selectedTags, { expandSelected: true });
+  }
+
+  if (status) {
+    status.classList.remove("error");
+    status.textContent = "Filled from your last entry — adjust anything you like, then tap Save entry.";
   }
 }
 
@@ -430,6 +610,19 @@ function pruneSelection(data) {
 /** Explicit reset (sign-out): forget the in-progress entry. */
 export function resetPatientForm() {
   selectedTags.clear();
+  lastServerLogs = [];
+  lastTagsData = null;
+  if (favoriteEditMode) {
+    favoriteEditMode = false;
+    const favBtn = document.getElementById("btn-edit-favorites");
+    const favHint = document.getElementById("tag-fav-hint");
+    if (favBtn) {
+      favBtn.setAttribute("aria-pressed", "false");
+      favBtn.classList.remove("active");
+      favBtn.textContent = "★ Favourites";
+    }
+    if (favHint) favHint.hidden = true;
+  }
   mainPainPicker?.setValue(null);
   mainWhenPicker?.reset();
   renderedSig = "";
@@ -439,6 +632,7 @@ export function resetPatientForm() {
   const notes = document.getElementById("log-notes");
   if (notes) notes.value = "";
   renderOfflineQueueUI();
+  updateRepeatLastButton();
 }
 
 /**
@@ -451,8 +645,12 @@ let pickerSeq = 0;
 function renderTagPickerHTML(data, opts = {}) {
   pickerSeq++;
   const selected = opts.selected || new Set();
-  const groups = Array.isArray(data.groups) ? data.groups : null;
+  const favEditMode = Boolean(opts.favEditMode);
+  const favoriteKeys = Array.isArray(data.favorite_tags) ? data.favorite_tags : [];
+  const favoriteSet = new Set(favoriteKeys);
+  const rawGroups = Array.isArray(data.groups) ? data.groups : null;
   const flat = data.tags || [];
+  const groups = rawGroups ? prependFavoritesGroup(rawGroups, flat, favoriteKeys) : null;
   const extraKeys = opts.extraKeys || [];
 
   let html = "";
@@ -465,14 +663,21 @@ function renderTagPickerHTML(data, opts = {}) {
   if (groups && groups.length) {
     html += groups
       .map((g) => {
+        const isFavGroup = g.key === "favorites";
         const chips = (g.tags || [])
-          .map((t) => tagChipButton(t.key, t.label || t.key, selected.has(t.key)))
+          .map((t) =>
+            tagChipButton(t.key, t.label || t.key, selected.has(t.key), {
+              isFavorite: favoriteSet.has(t.key),
+              favEditMode,
+              inFavGroup: isFavGroup,
+            })
+          )
           .join("");
         if (!chips) return "";
         const label = g.label || g.key;
         if (!isCollapsible(g.key)) {
-          return `<div class="tag-group" data-pack="${escapeAttr(g.key)}">
-          <div class="tag-group-label">${escapeHtml(label)}</div>
+          return `<div class="tag-group${isFavGroup ? " tag-group--favorites" : ""}" data-pack="${escapeAttr(g.key)}">
+          <div class="tag-group-label">${isFavGroup ? "★ " : ""}${escapeHtml(label)}</div>
           <div class="tag-group-chips tags">${chips}</div>
         </div>`;
         }
@@ -490,7 +695,12 @@ function renderTagPickerHTML(data, opts = {}) {
       .join("");
   } else if (flat.length) {
     html += `<div class="tag-group-chips tags">${flat
-      .map((t) => tagChipButton(t.key, t.label || t.key, selected.has(t.key)))
+      .map((t) =>
+        tagChipButton(t.key, t.label || t.key, selected.has(t.key), {
+          isFavorite: favoriteSet.has(t.key),
+          favEditMode,
+        })
+      )
       .join("")}</div>`;
   }
 
@@ -517,6 +727,34 @@ function renderTagPickerHTML(data, opts = {}) {
   return html;
 }
 
+/**
+ * Sync selected visual + aria-pressed state across EVERY chip in `picker`
+ * (so a tag shown in both Favourites and its pack stays in sync) and update
+ * all collapsible group counters.
+ */
+function syncTagSelectionUI(picker, selected, { expandSelected = false } = {}) {
+  if (!picker) return;
+  picker.querySelectorAll("button[data-tag]").forEach((btn) => {
+    const on = selected.has(btn.dataset.tag);
+    btn.classList.toggle("selected", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  picker.querySelectorAll(".tag-group--collapsible").forEach((group) => {
+    updateGroupCount(group, selected);
+    if (expandSelected) {
+      const hasSel = [...group.querySelectorAll("button[data-tag]")].some((b) =>
+        selected.has(b.dataset.tag)
+      );
+      if (hasSel) {
+        const head = group.querySelector(".tag-group-toggle");
+        const chips = group.querySelector(".tag-group-chips");
+        if (head) head.setAttribute("aria-expanded", "true");
+        if (chips) chips.hidden = false;
+      }
+    }
+  });
+}
+
 /** Expand/collapse a group when its header is clicked. Returns true if handled. */
 function toggleTagGroup(target) {
   const head = target.closest?.(".tag-group-toggle");
@@ -539,10 +777,24 @@ function updateGroupCount(group, selected) {
   );
 }
 
-function tagChipButton(key, label, isSelected) {
-  const sel = isSelected ? ' class="selected"' : "";
+function tagChipButton(key, label, isSelected, opts = {}) {
+  const isFav = Boolean(opts.isFavorite);
+  const favEditMode = Boolean(opts.favEditMode);
+  const inFavGroup = Boolean(opts.inFavGroup);
+  if (favEditMode) {
+    const cls = isFav ? ' class="tag-chip-fav-edit is-fav"' : ' class="tag-chip-fav-edit"';
+    const pressed = isFav ? "true" : "false";
+    const star = isFav ? "★" : "☆";
+    const actionLabel = isFav ? `Unpin ${label} from Favourites` : `Pin ${label} to Favourites`;
+    return `<button type="button"${cls} aria-pressed="${pressed}" aria-label="${escapeAttr(actionLabel)}" data-tag="${escapeAttr(key)}"><span class="tag-star-icon" aria-hidden="true">${star}</span> ${escapeHtml(label)}</button>`;
+  }
+  const classes = [];
+  if (isSelected) classes.push("selected");
+  if (isFav && !inFavGroup) classes.push("is-fav-tag");
+  const cls = classes.length ? ` class="${classes.join(" ")}"` : "";
   const pressed = isSelected ? "true" : "false";
-  return `<button type="button"${sel} aria-pressed="${pressed}" data-tag="${escapeAttr(key)}">${escapeHtml(label)}</button>`;
+  const starMark = isFav && !inFavGroup ? `<span class="tag-star-mark" aria-hidden="true">★</span> ` : "";
+  return `<button type="button"${cls} aria-pressed="${pressed}" data-tag="${escapeAttr(key)}">${starMark}${escapeHtml(label)}</button>`;
 }
 
 function clearEntryDraft() {
@@ -597,6 +849,7 @@ async function saveLog() {
         status.textContent = "Saved offline — waiting to sync";
         clearEntryDraft();
         renderOfflineQueueUI();
+        updateRepeatLastButton();
       } else {
         status.textContent = res.error || "Could not save";
         status.classList.add("error");
@@ -621,12 +874,15 @@ export async function refreshLogs() {
   try {
     const data = await api("/api/logs?limit=30");
     const logs = data.logs || [];
+    lastServerLogs = logs;
+    updateRepeatLastButton();
     if (!logs.length) {
       list.innerHTML = `<li class="empty-state empty-state--plain">No entries yet — save your first check-in above.</li>`;
       return;
     }
     list.innerHTML = logs.map((l) => renderEntryCard(l)).join("");
   } catch {
+    updateRepeatLastButton();
     list.innerHTML = `<li class="empty-state empty-state--plain">Could not load entries</li>`;
   }
 }
@@ -863,6 +1119,8 @@ async function doConfirmDelete(row, id) {
   }
   try {
     await api(`/api/logs/${encodeURIComponent(id)}`, { method: "DELETE" });
+    lastServerLogs = lastServerLogs.filter((l) => String(l.id) !== String(id));
+    updateRepeatLastButton();
     row.classList.add("entry-swipe-removing");
     setTimeout(() => {
       row.remove();
@@ -909,14 +1167,10 @@ function wireEditSheet() {
     const tag = btn.dataset.tag;
     if (editSelectedTags.has(tag)) {
       editSelectedTags.delete(tag);
-      btn.classList.remove("selected");
-      btn.setAttribute("aria-pressed", "false");
     } else {
       editSelectedTags.add(tag);
-      btn.classList.add("selected");
-      btn.setAttribute("aria-pressed", "true");
     }
-    updateGroupCount(btn.closest(".tag-group"), editSelectedTags);
+    syncTagSelectionUI(document.getElementById("edit-tag-picker"), editSelectedTags);
   });
 
   sheet.querySelectorAll("[data-edit-dismiss]").forEach((el) => {

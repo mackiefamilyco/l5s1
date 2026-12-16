@@ -51,6 +51,23 @@
     </header>
 
     <main id="main">
+      <!-- iOS Safari Add to Home Screen help card (shown only in iOS/iPadOS Safari when not installed) -->
+      <aside id="ios-install-card" class="ios-install-card no-print" aria-label="Install L5S1 on your home screen" hidden>
+        <div class="ios-install-body">
+          <div class="ios-install-title">Add L5S1 to your Home Screen</div>
+          <p class="ios-install-text">
+            Tap the <strong>Share</strong> button
+            <svg class="ios-share-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12" />
+              <path d="m7 8 5-5 5 5" />
+              <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+            </svg>
+            in Safari, then choose <strong>Add to Home Screen</strong>. Notifications on iPhone need the app installed on your Home Screen.
+          </p>
+        </div>
+        <button type="button" id="btn-dismiss-ios-install" class="ghost ios-install-dismiss" aria-label="Dismiss install instructions">Dismiss</button>
+      </aside>
+
       <!-- Auth gate -->
       <section id="view-auth" class="card">
         <div class="auth-hero">
@@ -136,12 +153,20 @@
           <p class="lede">One tap for pain level, optional notes and tags.</p>
         </div>
 
+        <div class="checkin-quick-row" id="repeat-last-wrap" hidden>
+          <button type="button" id="btn-repeat-last" class="secondary repeat-last-btn" disabled>Repeat last</button>
+          <span class="field-hint repeat-last-hint">Pre-fills pain, tags, and notes so you can adjust before saving.</span>
+        </div>
+
         <div class="pain-block" id="pain-picker">
           <div class="pain-header">
             <span class="pain-title" id="pain-picker-label">Pain level</span>
-            <span id="pain-value" class="pain-readout" data-level="none" aria-live="polite">—</span>
+            <div class="pain-readout-group">
+              <span id="pain-value" class="pain-readout" data-level="none" aria-live="polite">—</span>
+              <span id="pain-word-label" class="pain-word-label" data-level="none" aria-live="polite">Choose a level (1–10) or No pain</span>
+            </div>
           </div>
-          <div class="pain-radiogroup" role="radiogroup" aria-labelledby="pain-picker-label">
+          <div class="pain-radiogroup" role="radiogroup" aria-labelledby="pain-picker-label" aria-describedby="pain-word-label">
             <div class="pain-grid">
               <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="1">1</button>
               <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="2">2</button>
@@ -169,8 +194,12 @@
           <textarea id="log-notes" rows="2" placeholder="Anything worth remembering for your next visit…"></textarea>
         </label>
 
-        <span class="field-label">Tags</span>
-        <div class="tags" id="tag-picker" role="group" aria-label="Condition tags">
+        <div class="tags-header-row">
+          <span class="field-label" id="tags-field-label">Tags</span>
+          <button type="button" id="btn-edit-favorites" class="ghost tag-fav-mode-btn" aria-pressed="false">★ Favourites</button>
+        </div>
+        <p id="tag-fav-hint" class="field-hint tag-fav-hint" hidden>Tap any tag below to pin or unpin it in your Favourites group, then tap Done.</p>
+        <div class="tags" id="tag-picker" role="group" aria-labelledby="tags-field-label">
           <span class="muted" id="tag-picker-empty">Loading tags…</span>
         </div>
 
@@ -220,9 +249,12 @@
           <div class="pain-block" id="edit-pain-picker">
             <div class="pain-header">
               <span class="pain-title" id="edit-pain-picker-label">Pain level</span>
-              <span id="edit-pain-value" class="pain-readout" data-level="none" aria-live="polite">—</span>
+              <div class="pain-readout-group">
+                <span id="edit-pain-value" class="pain-readout" data-level="none" aria-live="polite">—</span>
+                <span id="edit-pain-word-label" class="pain-word-label" data-level="none" aria-live="polite">Choose a level (1–10) or No pain</span>
+              </div>
             </div>
-            <div class="pain-radiogroup" role="radiogroup" aria-labelledby="edit-pain-picker-label">
+            <div class="pain-radiogroup" role="radiogroup" aria-labelledby="edit-pain-picker-label" aria-describedby="edit-pain-word-label">
               <div class="pain-grid">
                 <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="1">1</button>
                 <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="2">2</button>
@@ -282,9 +314,12 @@
           <div class="pain-block" id="obs-edit-pain-picker">
             <div class="pain-header">
               <span class="pain-title" id="obs-edit-pain-picker-label">Observed pain</span>
-              <span id="obs-edit-pain-value" class="pain-readout" data-level="none" aria-live="polite">—</span>
+              <div class="pain-readout-group">
+                <span id="obs-edit-pain-value" class="pain-readout" data-level="none" aria-live="polite">—</span>
+                <span id="obs-edit-pain-word-label" class="pain-word-label" data-level="none" aria-live="polite">Choose a level (1–10) or No pain</span>
+              </div>
             </div>
-            <div class="pain-radiogroup" role="radiogroup" aria-labelledby="obs-edit-pain-picker-label">
+            <div class="pain-radiogroup" role="radiogroup" aria-labelledby="obs-edit-pain-picker-label" aria-describedby="obs-edit-pain-word-label">
               <div class="pain-grid">
                 <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="1">1</button>
                 <button type="button" class="pain-btn pain-btn--low" role="radio" aria-checked="false" data-pain="2">2</button>
@@ -344,7 +379,10 @@
             <div id="obs-composer">
               <h3>Note for the doctor</h3>
               <p class="muted">Optional tags use this patient’s condition packs so Summary focus (Heart, UC, …) can include your note.</p>
-              <textarea id="obs-notes" rows="3" placeholder="e.g. Significant limping on the left after ~100 steps today"></textarea>
+              <label for="obs-notes">
+                Observation note
+                <textarea id="obs-notes" rows="3" placeholder="e.g. Significant limping on the left after ~100 steps today"></textarea>
+              </label>
               <span class="field-label">Tags</span>
               <div id="obs-tag-picker" class="tags" role="group" aria-label="Observation tags"></div>
               <button type="button" id="btn-save-obs" class="primary wide">Save observation</button>
@@ -419,10 +457,26 @@
           <button type="button" class="theme-btn" data-theme-option="dark" aria-pressed="false">Dark</button>
         </div>
 
+        <div class="profile-switch-row">
+          <div class="profile-switch-copy">
+            <span id="large-text-label" class="profile-switch-label">Large text</span>
+            <p id="large-text-hint" class="field-hint profile-switch-hint">Increases text size across the app on this device.</p>
+          </div>
+          <button type="button" id="btn-large-text" class="switch-btn" role="switch" aria-checked="false" aria-labelledby="large-text-label" aria-describedby="large-text-hint">
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            <span class="switch-state" id="large-text-state">Off</span>
+          </button>
+        </div>
+
         <div class="section-title"><h3>Tag packs</h3></div>
         <p class="muted">Choose which condition tags appear on your check-in. <strong>General</strong> (left/right) is always on. Partners use the same vocabulary when viewing your log.</p>
         <div id="pack-list" class="pack-list" role="group" aria-label="Tag packs"></div>
         <p id="pack-status" class="status" role="status"></p>
+
+        <div class="section-title"><h3>Favourite tags</h3></div>
+        <p class="muted">Pin the tags you reach for most often so they stay at the top of your check-in picker across your devices.</p>
+        <div id="profile-favorites-list" class="profile-favorites-list" role="group" aria-label="Favourite tags"></div>
+        <p id="profile-favorites-status" class="status" role="status"></p>
 
         <div class="section-title"><h3>Export your data</h3></div>
         <p class="muted">Download your health logs (check-ins and partner observations) for backup or your records. CSV includes author names (<code>author_name</code>) and readable tag labels (<code>tag_labels</code>).</p>

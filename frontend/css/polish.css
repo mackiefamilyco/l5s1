@@ -565,7 +565,7 @@ button.primary {
   min-height: 11rem;
   max-height: 45vh;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.82rem;
+  font-size: 0.85rem;
   line-height: 1.45;
   resize: vertical;
   white-space: pre-wrap;
@@ -698,7 +698,7 @@ button.primary {
 }
 
 .admin-switch-warn {
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   margin: 0.25rem 0 0;
 }
 
@@ -709,12 +709,12 @@ button.primary {
   gap: 0.45rem;
   min-height: 44px;
   min-width: 44px;
-  padding: 0.35rem 0.6rem;
+  padding: 0.35rem 0.65rem;
   border-radius: var(--radius-pill);
   border: 1.5px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   font-weight: 700;
   box-shadow: none;
 }
@@ -761,7 +761,7 @@ button.primary {
   align-items: center;
   gap: 0.45rem;
   margin: 0;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -778,7 +778,7 @@ button.primary {
   margin-top: 0;
   padding: 0.4rem 0.65rem;
   min-height: 44px;
-  font-size: 0.82rem;
+  font-size: 0.85rem;
 }
 
 .admin-pack-select {
@@ -791,11 +791,836 @@ button.primary {
 
 .badge-pack {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--text-secondary);
   background: var(--surface);
   border: 1px solid var(--border);
   padding: 0.15rem 0.5rem;
   border-radius: 6px;
+}
+
+/* ——— Screen-reader only utility ——— */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ——— Large-text mode & 200% zoom resilience ——— */
+body {
+  font-size: 1rem;
+}
+
+:root[data-text-size="large"] {
+  font-size: 118.75%;
+}
+
+:root[data-text-size="large"] #app {
+  max-width: min(100%, 30rem);
+}
+
+/* ——— Global accessible focus ring (light + dark) ——— */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2.5px solid var(--primary);
+  outline-offset: 2px;
+}
+
+:root[data-theme="dark"] a:focus-visible,
+:root[data-theme="dark"] button:focus-visible,
+:root[data-theme="dark"] summary:focus-visible,
+:root[data-theme="dark"] input:focus-visible,
+:root[data-theme="dark"] select:focus-visible,
+:root[data-theme="dark"] textarea:focus-visible,
+:root[data-theme="dark"] [tabindex]:focus-visible {
+  outline-color: var(--primary-ink);
+}
+
+/* ——— Minimum readable typography floor (>= 0.85rem) ——— */
+label,
+.field-label,
+.field-hint,
+.card-eyebrow,
+.pain-title,
+.pain-scale,
+.pain-zero-hint,
+button.when-toggle,
+.offline-sync-btn,
+.offline-failed-head,
+.offline-failed-meta,
+.offline-failed-err,
+.sw-update-btn,
+button.ghost,
+.tag-group-label,
+button.tag-group-toggle,
+.tag-pack-hint,
+.tags button,
+.timeline .meta,
+.badge,
+.swipe-hint,
+.entry-swipe-rail,
+.entry-swipe-tip,
+.entry-when,
+.tag-badge,
+.tag-badge-count,
+.clin-presets button,
+.clin-visit-label,
+.clin-pack-hint,
+.clin-visit-source,
+.clin-pack-btn,
+.chart-legend,
+.chart-table-toggle,
+.chart-data-table,
+.chart-data-table th,
+.timeline-count-text,
+.timeline-toggle-btn,
+.badge-obs,
+.app-dialog-label,
+.summary-grid .stat span,
+.patient-chip .secondary,
+.secure-note,
+.footer,
+.version-pill,
+.profile-label,
+.device-badge,
+.device-meta,
+.pack-card-desc,
+.pack-card-meta,
+.device-code-item,
+.device-actions .ghost,
+.admin-tab,
+.admin-card .meta,
+.admin-card .actions button,
+.admin-device-main .meta,
+.badge-locked,
+.badge-default,
+.badge-custom,
+.badge-ok,
+.tag-pos,
+.user-chip,
+.brand-mark,
+.brand-tag,
+.notif-title,
+.notif-body,
+.notif-when {
+  font-size: 0.85rem;
+}
+
+.notif-mark-all {
+  font-size: 0.85rem !important;
+}
+
+.notif-badge {
+  font-size: 0.7rem;
+}
+
+.hist-label,
+.hist-count {
+  font-size: 0.75rem;
+}
+
+.tabbar .tab {
+  font-size: 0.75rem;
+  min-height: 48px;
+}
+
+@media (min-width: 420px) {
+  .tabbar .tab {
+    font-size: 0.85rem;
+  }
+}
+
+/* ——— Additional 44px minimum tap targets ——— */
+button.linkish,
+.footer-link,
+.share-disclosure summary,
+label.checkbox,
+button.tag-group-toggle {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.share-disclosure summary,
+button.tag-group-toggle {
+  display: flex;
+}
+
+label.checkbox {
+  gap: 0.5rem;
+}
+
+label.checkbox input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+}
+
+/* ——— Pain scale word label (non-color meaning) ——— */
+.pain-header {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+}
+
+.pain-readout-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  min-width: 0;
+  text-align: right;
+}
+
+.pain-word-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.pain-word-label[data-level="low"] { color: var(--success); }
+.pain-word-label[data-level="mid"] { color: #b45309; }
+.pain-word-label[data-level="high"] { color: var(--danger); }
+
+:root[data-theme="dark"] .pain-word-label[data-level="low"] { color: #6ee7b7; }
+:root[data-theme="dark"] .pain-word-label[data-level="mid"] { color: #fcd34d; }
+:root[data-theme="dark"] .pain-word-label[data-level="high"] { color: #fca5a5; }
+
+/* ——— Repeat last quick action ——— */
+.checkin-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+  margin-bottom: 0.9rem;
+}
+
+.checkin-quick-row[hidden] {
+  display: none !important;
+}
+
+.repeat-last-btn {
+  min-height: 44px;
+  padding: 0.5rem 0.95rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.repeat-last-hint {
+  margin: 0;
+  flex: 1 1 12rem;
+}
+
+/* ——— Favourite tags controls & pinned group ——— */
+.tags-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+  margin-bottom: 0.25rem;
+}
+
+.tags-header-row .field-label {
+  margin: 0;
+}
+
+.tag-fav-mode-btn {
+  min-height: 44px;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--primary-ink);
+}
+
+.tag-fav-mode-btn.active {
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+
+.tag-fav-hint {
+  margin: 0 0 0.5rem;
+}
+
+.tag-group--favorites {
+  padding: 0.65rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  margin-bottom: 0.65rem;
+}
+
+.tag-group--favorites .tag-group-label {
+  color: var(--primary-ink);
+}
+
+.tag-star-mark,
+.tag-star-icon {
+  color: #b45309;
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .tag-star-mark,
+:root[data-theme="dark"] .tag-star-icon {
+  color: #fcd34d;
+}
+
+.tags button.selected .tag-star-mark {
+  color: currentColor;
+}
+
+.tags button.tag-chip-fav-edit.is-fav,
+.profile-fav-chip.is-fav {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
+
+.profile-favorites-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.profile-fav-group .tag-group-label {
+  margin-bottom: 0.35rem;
+}
+
+/* ——— Profile Large text switch row ——— */
+.profile-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.profile-switch-copy {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.profile-switch-label {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.profile-switch-hint {
+  margin: 0.2rem 0 0;
+}
+
+/* ——— iPhone Add to Home Screen help card ——— */
+.ios-install-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+  padding: 0.85rem 0.95rem;
+  background: var(--surface);
+  border: 1.5px solid var(--primary);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.ios-install-card[hidden] {
+  display: none !important;
+}
+
+.ios-install-body {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.ios-install-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0 0 0.25rem;
+}
+
+.ios-install-text {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.ios-share-icon {
+  vertical-align: -0.2em;
+  margin: 0 0.15rem;
+  color: var(--primary-ink);
+}
+
+.ios-install-dismiss {
+  min-height: 44px;
+  min-width: 44px;
+  flex: 0 0 auto;
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+
+/* ——— Summary view tabs (Visit summary / Doctor sheet) ——— */
+.clin-view-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.25rem;
+  margin: 0 0 0.75rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+
+.clin-view-tab {
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.clin-view-tab:hover {
+  color: var(--text);
+}
+
+.clin-view-tab.active {
+  background: var(--surface);
+  color: var(--primary-ink);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ——— One-page Doctor sheet (screen) ——— */
+.doctor-sheet-wrap[hidden] {
+  display: none !important;
+}
+
+.doctor-sheet {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+}
+
+.ds-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  padding-bottom: 0.7rem;
+  border-bottom: 1.5px solid var(--border);
+  margin-bottom: 0.85rem;
+}
+
+.ds-title {
+  margin: 0;
+  font-size: 1.2rem;
+  color: var(--text);
+}
+
+.ds-subtitle {
+  margin: 0.15rem 0 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.ds-header-meta {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--primary-ink);
+}
+
+.ds-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 0.55rem;
+  margin-bottom: 0.9rem;
+}
+
+.ds-metric {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.ds-metric-label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.ds-metric-value {
+  font-size: 1.05rem;
+  color: var(--text);
+}
+
+.ds-two-col {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.85rem;
+  margin-bottom: 0.85rem;
+}
+
+@media (min-width: 560px) {
+  .ds-two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ds-section {
+  margin-bottom: 0.85rem;
+}
+
+.ds-two-col .ds-section {
+  margin-bottom: 0;
+}
+
+.ds-heading {
+  margin: 0 0 0.45rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.25rem;
+}
+
+.ds-list,
+.ds-notes-list,
+.ds-questions-edit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.ds-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  font-size: 0.88rem;
+  padding: 0.35rem 0.5rem;
+  background: var(--surface-soft);
+  border-radius: 6px;
+}
+
+.ds-day-date {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ds-day-val {
+  color: var(--text-secondary);
+}
+
+.ds-tag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ds-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.ds-tag-count {
+  font-weight: 700;
+  color: var(--primary-ink);
+}
+
+.ds-note-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.88rem;
+  padding: 0.45rem 0.6rem;
+  background: var(--surface-soft);
+  border-left: 3px solid var(--primary);
+  border-radius: 4px;
+}
+
+.ds-note-meta {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ds-note-text {
+  color: var(--text);
+}
+
+.ds-empty,
+.ds-more-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}
+
+.ds-q-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.45rem 0.6rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ds-q-text {
+  flex: 1 1 10rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.ds-q-edit-input {
+  flex: 1 1 12rem;
+  margin-top: 0;
+  min-height: 44px;
+}
+
+.ds-q-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.ds-q-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+.ds-q-btn--danger {
+  color: var(--danger);
+}
+
+.ds-q-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+
+.ds-q-add-label {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+
+.ds-q-add-btn {
+  min-height: 44px;
+  min-width: 4.5rem;
+}
+
+.ds-questions-readonly {
+  margin: 0.3rem 0 0;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+}
+
+/* ——— Responsive wrapping helpers for 200% zoom & large text ——— */
+.clin-toolbar {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.clin-actions {
+  flex-wrap: wrap;
+}
+
+.clin-presets {
+  flex-wrap: wrap;
+}
+
+/* ——— Print: compact one-page Doctor sheet (does not affect Visit summary print) ——— */
+@media print {
+  @page {
+    margin: 0.45in;
+  }
+
+  /* When Doctor sheet is NOT active, keep it hidden in print */
+  [data-sum="doctor-sheet"][hidden] {
+    display: none !important;
+  }
+
+  /* When Doctor sheet IS active (via Print doctor sheet button or Ctrl+P while viewing it) */
+  body.print-doctor-sheet .clin-header-print,
+  body.print-doctor-sheet .no-print-doctor,
+  body.print-doctor-sheet [data-sum="body"],
+  #clin-summary-root.is-doctor-sheet .no-print-doctor,
+  #clin-summary-root.is-doctor-sheet [data-sum="body"],
+  #partner-summary-pane.is-doctor-sheet .no-print-doctor,
+  #partner-summary-pane.is-doctor-sheet [data-sum="body"] {
+    display: none !important;
+  }
+
+  body.print-doctor-sheet #view-clinician .clin-header-print,
+  .clin-card.is-doctor-sheet .clin-header-print {
+    display: none !important;
+  }
+
+  #clin-summary-root.is-doctor-sheet [data-sum="doctor-sheet"],
+  #partner-summary-pane.is-doctor-sheet [data-sum="doctor-sheet"],
+  body.print-doctor-sheet [data-sum="doctor-sheet"] {
+    display: block !important;
+  }
+
+  .doctor-sheet {
+    border: none;
+    padding: 0;
+    background: #ffffff !important;
+    color: #111111 !important;
+    font-size: 10pt;
+    line-height: 1.35;
+  }
+
+  .ds-header {
+    padding-bottom: 0.35rem;
+    margin-bottom: 0.5rem;
+    border-bottom: 1.5pt solid #111111;
+  }
+
+  .ds-title {
+    font-size: 15pt;
+    color: #111111;
+  }
+
+  .ds-subtitle,
+  .ds-header-meta,
+  .ds-metric-label,
+  .ds-day-val,
+  .ds-note-meta {
+    font-size: 9pt;
+    color: #334155 !important;
+  }
+
+  .ds-metrics {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.4rem;
+    margin-bottom: 0.55rem;
+  }
+
+  .ds-metric {
+    padding: 0.35rem 0.5rem;
+    background: #f8fafc !important;
+    border: 0.75pt solid #cbd5e1;
+  }
+
+  .ds-metric-value {
+    font-size: 11pt;
+    color: #111111;
+  }
+
+  .ds-two-col {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.65rem;
+    margin-bottom: 0.55rem;
+  }
+
+  .ds-section {
+    margin-bottom: 0.55rem;
+    break-inside: avoid;
+  }
+
+  .ds-heading {
+    font-size: 10pt;
+    margin-bottom: 0.3rem;
+    padding-bottom: 0.15rem;
+    border-bottom: 0.75pt solid #94a3b8;
+    color: #111111;
+  }
+
+  .ds-list-row {
+    font-size: 9.5pt;
+    padding: 0.2rem 0.35rem;
+    background: #f8fafc !important;
+  }
+
+  .ds-tag-pill {
+    font-size: 9pt;
+    padding: 0.15rem 0.45rem;
+    background: #f8fafc !important;
+    border: 0.75pt solid #cbd5e1;
+    color: #111111;
+  }
+
+  .ds-note-item {
+    font-size: 9.5pt;
+    padding: 0.25rem 0.45rem;
+    background: #f8fafc !important;
+    border-left: 2pt solid #0d9488;
+  }
+
+  .ds-questions-print {
+    margin: 0.25rem 0 0;
+    padding-left: 1.25rem;
+    font-size: 10pt;
+    color: #111111;
+  }
+
+  .ds-questions-print li {
+    margin-bottom: 0.25rem;
+  }
+
+  .ds-questions-blank-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    margin-top: 0.45rem;
+  }
+
+  .ds-questions-blank-lines span {
+    display: block;
+    border-bottom: 0.75pt solid #94a3b8;
+    height: 1.1rem;
+  }
 }

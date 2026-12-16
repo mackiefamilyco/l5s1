@@ -4,11 +4,17 @@ import { appConfirm } from "./dialog.js";
 import { formatPushStatusLine } from "./helpers.js";
 import { invalidateTagCatalog } from "./tags.js";
 import { disablePush, enablePush, getPushStatus, isPushSupported } from "./push.js";
-import { readThemePreference, setThemePreference } from "./theme.js";
+import {
+  readTextSizePreference,
+  readThemePreference,
+  setTextSizePreference,
+  setThemePreference,
+} from "./theme.js";
 
 let onProfileChange = null;
 let latestActiveCodeId = null;
 let onPacksChanged = null;
+const profileFavSaving = new Set();
 
 export function initProfile(opts = {}) {
   onProfileChange = opts.onChange || null;
@@ -21,12 +27,34 @@ export function initProfile(opts = {}) {
   document.getElementById("btn-revoke-device-code")?.addEventListener("click", revokeActiveDeviceCode);
   document.getElementById("device-code-list")?.addEventListener("click", onDeviceCodeListClick);
   document.getElementById("pack-list")?.addEventListener("change", onPackToggle);
+  document.getElementById("profile-favorites-list")?.addEventListener("click", onProfileFavoriteClick);
   document.getElementById("btn-export-json")?.addEventListener("click", () => exportLogs("json"));
   document.getElementById("btn-export-csv")?.addEventListener("click", () => exportLogs("csv"));
   document.getElementById("btn-push-enable")?.addEventListener("click", onPushEnable);
   document.getElementById("btn-push-disable")?.addEventListener("click", onPushDisable);
   document.getElementById("theme-picker")?.addEventListener("click", onThemePick);
+  document.getElementById("btn-large-text")?.addEventListener("click", onLargeTextToggle);
   syncThemePickerUI();
+  syncLargeTextUI();
+}
+
+function syncLargeTextUI(pref = readTextSizePreference()) {
+  const btn = document.getElementById("btn-large-text");
+  const stateEl = document.getElementById("large-text-state");
+  const isLarge = pref === "large";
+  if (btn) {
+    btn.setAttribute("aria-checked", isLarge ? "true" : "false");
+    btn.classList.toggle("is-on", isLarge);
+  }
+  if (stateEl) {
+    stateEl.textContent = isLarge ? "On" : "Off";
+  }
+}
+
+function onLargeTextToggle() {
+  const next = readTextSizePreference() === "large" ? "normal" : "large";
+  const applied = setTextSizePreference(next);
+  syncLargeTextUI(applied);
 }
 
 function syncThemePickerUI(pref = readThemePreference()) {
@@ -145,8 +173,10 @@ export async function refreshProfile() {
 
     await refreshDeviceCodes();
     await refreshPacks();
+    await refreshProfileFavorites();
     await refreshPushStatus();
     syncThemePickerUI();
+    syncLargeTextUI();
     return user;
   } catch (err) {
     if (list) list.innerHTML = `<li class="empty-state">Could not load devices</li>`;
@@ -267,6 +297,7 @@ async function onPackToggle(e) {
     invalidateTagCatalog();
     if (st) st.textContent = "Tag packs updated — check-in chips will match.";
     await refreshPacks();
+    await refreshProfileFavorites();
     if (typeof onPacksChanged === "function") {
       try {
         await onPacksChanged();
@@ -280,6 +311,83 @@ async function onPackToggle(e) {
       st.classList.add("error");
     }
     await refreshPacks();
+  }
+}
+
+async function refreshProfileFavorites() {
+  const box = document.getElementById("profile-favorites-list");
+  const st = document.getElementById("profile-favorites-status");
+  if (!box) return;
+  try {
+    const data = await api("/api/tags");
+    const groups = Array.isArray(data.groups) ? data.groups : [];
+    const favSet = new Set(Array.isArray(data.favorite_tags) ? data.favorite_tags : []);
+    if (!groups.length) {
+      box.innerHTML = `<p class="muted">No tags available yet.</p>`;
+      return;
+    }
+    box.innerHTML = groups
+      .map((g) => {
+        const chips = (g.tags || [])
+          .map((t) => {
+            const isFav = favSet.has(t.key);
+            const label = t.label || t.key;
+            const aria = isFav ? `Unpin ${label} from Favourites` : `Pin ${label} to Favourites`;
+            return `<button type="button" class="profile-fav-chip${isFav ? " is-fav" : ""}" data-fav-tag="${escapeAttr(t.key)}" aria-pressed="${isFav ? "true" : "false"}" aria-label="${escapeAttr(aria)}"><span class="tag-star-icon" aria-hidden="true">${isFav ? "★" : "☆"}</span> ${escapeAttr(label)}</button>`;
+          })
+          .join("");
+        if (!chips) return "";
+        return `<div class="profile-fav-group">
+          <div class="tag-group-label">${escapeAttr(g.label || g.key)}</div>
+          <div class="tags">${chips}</div>
+        </div>`;
+      })
+      .join("");
+  } catch (err) {
+    box.innerHTML = `<p class="muted">Could not load tags.</p>`;
+    if (st) {
+      st.textContent = err?.message || "Failed to load favourite tags";
+      st.classList.add("error");
+    }
+  }
+}
+
+async function onProfileFavoriteClick(e) {
+  const btn = e.target.closest("button[data-fav-tag]");
+  if (!btn) return;
+  const key = btn.dataset.favTag;
+  if (!key || profileFavSaving.has(key)) return;
+  profileFavSaving.add(key);
+  const st = document.getElementById("profile-favorites-status");
+  const isFav = btn.getAttribute("aria-pressed") === "true";
+  btn.disabled = true;
+  if (st) {
+    st.textContent = "Saving…";
+    st.classList.remove("error");
+  }
+  try {
+    await api(`/api/tags/favorites/${encodeURIComponent(key)}`, {
+      method: isFav ? "DELETE" : "POST",
+    });
+    if (st) {
+      st.textContent = isFav ? "Removed from Favourites" : "Pinned to Favourites";
+    }
+    await refreshProfileFavorites();
+    if (typeof onPacksChanged === "function") {
+      try {
+        await onPacksChanged();
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch (err) {
+    if (st) {
+      st.textContent = err?.message || "Could not update Favourites";
+      st.classList.add("error");
+    }
+  } finally {
+    btn.disabled = false;
+    profileFavSaving.delete(key);
   }
 }
 

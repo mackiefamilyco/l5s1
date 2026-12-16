@@ -20,7 +20,8 @@ import {
 } from "./patient.js";
 import { initPartner, refreshPartner, setPartnerCurrentUser } from "./partner.js";
 import { parseModeFromUrl, parseModeParam, stripModeQuery } from "./helpers.js";
-import { initClinician, loadClinicianSummary } from "./clinician.js";
+import { initClinician, loadClinicianSummary, resetClinicianState } from "./clinician.js";
+import { initIOSInstallHelpCard } from "./ios-install.js";
 import { initProfile, refreshProfile } from "./profile.js";
 import { initAdmin, refreshAdmin } from "./admin.js";
 import {
@@ -33,6 +34,7 @@ import { APP_COMMIT, APP_VERSION } from "./version.js";
 import { runVersionGuard } from "./version-guard.js";
 
 initThemeSync();
+initIOSInstallHelpCard();
 
 const views = {
   auth: document.getElementById("view-auth"),
@@ -123,6 +125,7 @@ function lockToAuth(msg = "", isError = false) {
   setPartnerCurrentUser(null);
   mode = "patient";
   resetPatientForm(); // never leave one user's draft entry for the next sign-in
+  resetClinicianState();
   hideAllAppViews();
   if (views.auth) views.auth.hidden = false;
   appEl?.classList.remove("is-authed");

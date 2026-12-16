@@ -16,11 +16,14 @@ import {
   isValidPainSelection,
   localDatetimeToUTCISO,
   packLabelForTag,
+  painAriaLabel,
   painBand,
   painLabel,
   painReadoutText,
+  painWordLabel,
   parseModeFromUrl,
   parseModeParam,
+  pickMostRecentEntry,
   runExclusive,
   sanitizeStoredUsername,
   stripModeQuery,
@@ -74,6 +77,8 @@ test("catalogSignature changes only when the catalog changes", () => {
   assert.equal(catalogSignature(a), catalogSignature(same));
   const b = { groups: [{ key: "general", tags: [{ key: "left", label: "Left" }, { key: "right" }] }] };
   assert.notEqual(catalogSignature(a), catalogSignature(b));
+  const withFav = { ...a, favorite_tags: ["left"] };
+  assert.notEqual(catalogSignature(a), catalogSignature(withFav));
   assert.equal(catalogSignature(null), "");
 });
 
@@ -281,4 +286,56 @@ test("canEditObservation allows only own observations with can_write", () => {
   assert.equal(canEditObservation(otherObs, "u-partner", { can_write: true }), false);
   assert.equal(canEditObservation(selfLog, "u-partner", { can_write: true }), false);
   assert.equal(canEditObservation(ownObs, null, { can_write: true }), false);
+});
+
+test("painWordLabel and painAriaLabel describe 0..10 in plain words matching severity bands", () => {
+  assert.equal(painWordLabel(null), "");
+  assert.equal(painWordLabel(11), "");
+  assert.match(painWordLabel(0), /No pain/i);
+  for (const n of [1, 2, 3]) {
+    assert.match(painWordLabel(n), /^Mild\b/);
+    assert.match(painAriaLabel(n), new RegExp(`^${n} — Mild`));
+  }
+  for (const n of [4, 5, 6]) {
+    assert.match(painWordLabel(n), /^Moderate\b/);
+    assert.match(painAriaLabel(n), new RegExp(`^${n} — Moderate`));
+  }
+  for (const n of [7, 8, 9, 10]) {
+    assert.match(painWordLabel(n), /^Severe\b/);
+    assert.match(painAriaLabel(n), new RegExp(`^${n} — Severe`));
+  }
+  assert.match(painAriaLabel(0), /^0 — No pain/i);
+});
+
+test("pickMostRecentEntry ignores observations and combines server logs with offline queue", () => {
+  assert.equal(pickMostRecentEntry([], []), null);
+
+  const serverLogs = [
+    { id: 3, is_observation: true, pain_level: 8, short_notes: "partner note", tags: "left", created_at: "2026-12-15T12:00:00Z" },
+    { id: 2, is_observation: false, pain_level: 0, short_notes: "bp check", tags: "bp-ok", created_at: "2026-12-15T10:00:00Z" },
+    { id: 1, is_observation: false, pain_level: 5, short_notes: "older", tags: "lower-back", created_at: "2026-12-14T10:00:00Z" },
+  ];
+  const fromServer = pickMostRecentEntry(serverLogs, []);
+  assert.deepEqual(fromServer, {
+    pain_level: 0,
+    short_notes: "bp check",
+    tags: "bp-ok",
+    created_at: "2026-12-15T10:00:00Z",
+  });
+
+  const pendingQueue = [
+    {
+      queued_at: "2026-12-15T13:00:00Z",
+      payload: {
+        pain_level: 6,
+        short_notes: "queued flare",
+        tags: "lower-back,left",
+        created_at: "2026-12-15T13:00:00Z",
+      },
+    },
+  ];
+  const fromQueue = pickMostRecentEntry(serverLogs, pendingQueue);
+  assert.equal(fromQueue.pain_level, 6);
+  assert.equal(fromQueue.short_notes, "queued flare");
+  assert.equal(fromQueue.tags, "lower-back,left");
 });

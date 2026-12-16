@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/l5s1/health-registry/internal/middleware"
@@ -28,7 +29,7 @@ type tagGroupOut struct {
 func (h *TagsHandler) ListActive(c *gin.Context) {
 	userID := c.GetString(middleware.ContextUserID)
 	var user models.User
-	if err := h.DB.Select("id", "enabled_packs").First(&user, "id = ?", userID).Error; err != nil {
+	if err := h.DB.Select("id", "enabled_packs", "favorite_tags").First(&user, "id = ?", userID).Error; err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "user not found"})
 		return
 	}
@@ -52,9 +53,18 @@ func (h *TagsHandler) ListActive(c *gin.Context) {
 		}
 	}
 
+	rawFavs := models.ParseFavoriteTags(user.FavoriteTags)
+	favs := make([]string, 0, len(rawFavs))
+	for _, k := range rawFavs {
+		if _, visible := byKey[k]; visible {
+			favs = append(favs, k)
+		}
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"tags":           out,
 		"groups":         groups,
+		"favorite_tags":  favs,
 		"enabled_packs":  enabled,
 		"only_general":   onlyGeneral && conditionTags == 0,
 		"optional_packs": len(packs.OptionalKeys()),
@@ -256,5 +266,186 @@ func (h *TagsHandler) PutPacks(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"status":        "ok",
 		"enabled_packs": normalized,
+	})
+}
+
+const maxFavoriteTags = 50
+
+// activeTagKeySet returns the set of all active tag keys in the database.
+func (h *TagsHandler) activeTagKeySet() (map[string]struct{}, error) {
+	var rows []models.Tag
+	if err := h.DB.Select("key").Where("is_active = ?", true).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	set := make(map[string]struct{}, len(rows))
+	for _, r := range rows {
+		set[r.Key] = struct{}{}
+	}
+	return set, nil
+}
+
+// GetFavorites GET /api/tags/favorites — returns the signed-in user's favourite
+// tag keys (filtered to currently active tags).
+func (h *TagsHandler) GetFavorites(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	var user models.User
+	if err := h.DB.Select("id", "favorite_tags").First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "user not found"})
+		return
+	}
+	activeSet, err := h.activeTagKeySet()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "list favorites failed"})
+		return
+	}
+	raw := models.ParseFavoriteTags(user.FavoriteTags)
+	favs := make([]string, 0, len(raw))
+	for _, k := range raw {
+		if _, ok := activeSet[k]; ok {
+			favs = append(favs, k)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"favorite_tags": favs})
+}
+
+// PutFavorites PUT /api/tags/favorites — replaces the signed-in user's
+// favourite tag keys. Body: { "tags": ["lower-back", "left"] }.
+func (h *TagsHandler) PutFavorites(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	var req struct {
+		Tags []string `json:"tags"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Tags == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tags array required"})
+		return
+	}
+	activeSet, err := h.activeTagKeySet()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "save favorites failed"})
+		return
+	}
+	cleaned := make([]string, 0, len(req.Tags))
+	seen := make(map[string]struct{}, len(req.Tags))
+	for _, raw := range req.Tags {
+		k := strings.ToLower(strings.TrimSpace(raw))
+		if k == "" {
+			continue
+		}
+		if _, ok := activeSet[k]; !ok {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "unknown or inactive tag: " + k})
+			return
+		}
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		cleaned = append(cleaned, k)
+	}
+	if len(cleaned) > maxFavoriteTags {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "too many favourite tags (max 50)"})
+		return
+	}
+	encoded, err := models.EncodeFavoriteTags(cleaned)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "encode favorites failed"})
+		return
+	}
+	if err := h.DB.Model(&models.User{}).Where("id = ?", userID).Update("favorite_tags", encoded).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "save favorites failed"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":        "ok",
+		"favorite_tags": cleaned,
+	})
+}
+
+// AddFavorite POST /api/tags/favorites/:key — pins one active tag for the
+// signed-in user (idempotent).
+func (h *TagsHandler) AddFavorite(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	key := strings.ToLower(strings.TrimSpace(c.Param("key")))
+	if key == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tag key required"})
+		return
+	}
+	var count int64
+	if err := h.DB.Model(&models.Tag{}).Where("key = ? AND is_active = ?", key, true).Count(&count).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "tag lookup failed"})
+		return
+	}
+	if count == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "tag not found"})
+		return
+	}
+
+	var user models.User
+	if err := h.DB.Select("id", "favorite_tags").First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "user not found"})
+		return
+	}
+	favs := models.ParseFavoriteTags(user.FavoriteTags)
+	exists := false
+	for _, k := range favs {
+		if k == key {
+			exists = true
+			break
+		}
+	}
+	if !exists {
+		if len(favs) >= maxFavoriteTags {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "too many favourite tags (max 50)"})
+			return
+		}
+		favs = append(favs, key)
+	}
+	encoded, err := models.EncodeFavoriteTags(favs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "encode favorites failed"})
+		return
+	}
+	if err := h.DB.Model(&models.User{}).Where("id = ?", userID).Update("favorite_tags", encoded).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "save favorites failed"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":        "ok",
+		"favorite_tags": favs,
+	})
+}
+
+// RemoveFavorite DELETE /api/tags/favorites/:key — unpins one tag for the
+// signed-in user (idempotent).
+func (h *TagsHandler) RemoveFavorite(c *gin.Context) {
+	userID := c.GetString(middleware.ContextUserID)
+	key := strings.ToLower(strings.TrimSpace(c.Param("key")))
+	if key == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tag key required"})
+		return
+	}
+	var user models.User
+	if err := h.DB.Select("id", "favorite_tags").First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "user not found"})
+		return
+	}
+	prev := models.ParseFavoriteTags(user.FavoriteTags)
+	next := make([]string, 0, len(prev))
+	for _, k := range prev {
+		if k != key {
+			next = append(next, k)
+		}
+	}
+	encoded, err := models.EncodeFavoriteTags(next)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "encode favorites failed"})
+		return
+	}
+	if err := h.DB.Model(&models.User{}).Where("id = ?", userID).Update("favorite_tags", encoded).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "save favorites failed"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":        "ok",
+		"favorite_tags": next,
 	})
 }

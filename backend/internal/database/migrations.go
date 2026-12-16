@@ -35,6 +35,14 @@ const MigrationHealthLogClientKey = "beta37-health-log-client-key"
 // summary falls back to users.last_visit_at).
 const MigrationUserLastVisitByPack = "beta37-user-last-visit-by-pack"
 
+// MigrationUserFavoriteTags adds the nullable users.favorite_tags JSON text
+// column for per-user pinned/favourite tag keys.
+const MigrationUserFavoriteTags = "quick-wins-user-favorite-tags"
+
+// MigrationUserDoctorQuestions adds the nullable users.doctor_questions JSON
+// text column for the user's editable one-page doctor sheet questions list.
+const MigrationUserDoctorQuestions = "quick-wins-user-doctor-questions"
+
 type oneTimeMigration struct {
 	name string
 	fn   func(tx *gorm.DB) (int64, error)
@@ -45,6 +53,8 @@ var oneTimeMigrations = []oneTimeMigration{
 	{name: MigrationTagsPackKey, fn: ensureTagsPackKeyColumn},
 	{name: MigrationHealthLogClientKey, fn: migrateHealthLogClientKey},
 	{name: MigrationUserLastVisitByPack, fn: migrateUserLastVisitByPack},
+	{name: MigrationUserFavoriteTags, fn: migrateUserFavoriteTags},
+	{name: MigrationUserDoctorQuestions, fn: migrateUserDoctorQuestions},
 }
 
 // migrationsPending reports whether any one-time migration of this release
@@ -83,6 +93,28 @@ func runOneTimeMigrations(db *gorm.DB) error {
 func migrateUserLastVisitByPack(tx *gorm.DB) (int64, error) {
 	if !tx.Migrator().HasColumn(&models.User{}, "last_visit_by_pack") {
 		if err := tx.Exec(`ALTER TABLE users ADD COLUMN last_visit_by_pack text`).Error; err != nil {
+			return 0, err
+		}
+	}
+	return 0, nil
+}
+
+// migrateUserFavoriteTags ensures the nullable users.favorite_tags column
+// exists without recreating the table or modifying existing rows.
+func migrateUserFavoriteTags(tx *gorm.DB) (int64, error) {
+	if !tx.Migrator().HasColumn(&models.User{}, "favorite_tags") {
+		if err := tx.Exec(`ALTER TABLE users ADD COLUMN favorite_tags text`).Error; err != nil {
+			return 0, err
+		}
+	}
+	return 0, nil
+}
+
+// migrateUserDoctorQuestions ensures the nullable users.doctor_questions column
+// exists without recreating the table or modifying existing rows.
+func migrateUserDoctorQuestions(tx *gorm.DB) (int64, error) {
+	if !tx.Migrator().HasColumn(&models.User{}, "doctor_questions") {
+		if err := tx.Exec(`ALTER TABLE users ADD COLUMN doctor_questions text`).Error; err != nil {
 			return 0, err
 		}
 	}
