@@ -8,6 +8,13 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 
 ## [Unreleased]
 
+### Fixed
+- **PWA cache consistency (prevent mixed stale/new frontend assets across deploys):**
+  - **Go static & version cache headers (`backend/internal/router/router.go`):** send `Cache-Control: no-cache` for HTML (`/` and SPA fallback), `/sw.js`, `/manifest.webmanifest`, `/js/*`, and `/css/*`, and `Cache-Control: no-store` for `GET /api/version`, so Safari/WebKit never serves heuristically cached stale app files; icons and images (`/assets/*`, `/favicon.ico`, `/favicon.png`, `/apple-touch-icon.png`) keep `Cache-Control: public, max-age=86400` on 2xx/304 responses. Existing CSP and security headers remain intact.
+  - **Build-derived service worker cache & network-first shell (`frontend/sw.js`, `frontend/js/register-sw.js`, `backend/internal/version/version.go`):** `/sw.js` now stamps its cache name automatically from the build version/commit (`l5s1-<version>-<commit>` with content-derived `ETag`) instead of a hand-bumped string, precaches every asset with `new Request(url, { cache: "reload" })` to bypass the browser HTTP cache, uses **network-first with offline cache fallback** for navigations and same-origin JS/CSS/manifest (cache-first for icons/images), and registers with `{ updateViaCache: "none" }`. Offline app shell, offline queue, `SKIP_WAITING` + **Update available — Reload** toast, and Web Push (`push` / `notificationclick`) behavior remain intact.
+  - **Startup version-mismatch self-heal (`frontend/js/version-guard.js`, `frontend/js/app.js`):** on app start while online, compares `APP_VERSION`/`APP_COMMIT` against `GET /api/version` (`cache: "no-store"`). On mismatch, clears only `l5s1-*` CacheStorage buckets, runs `registration.update()` + `SKIP_WAITING`, and reloads once per session via a `sessionStorage` loop guard (`l5s1.swSelfHeal.v1`); handles offline mode, `/api/version` errors, and empty/`dev`/`local` commits safely, and never touches `localStorage` (offline queue, theme, remembered username), IndexedDB, or session/passkey state.
+  - **Tests:** added Go tests in `backend/tests/cache_headers_test.go` and `backend/internal/version/version_test.go`, plus frontend unit tests in `frontend/tests/version-guard.test.js` covering version-mismatch logic, loop guard, SW refresh, and `PRECACHE` completeness.
+
 ## [0.0.1-beta.36] — 2026-12-15
 
 ### Changed

@@ -1,10 +1,14 @@
 package router
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -188,6 +192,7 @@ func New(d Deps) *gin.Engine {
 			})
 		})
 		api.GET("/version", func(c *gin.Context) {
+			c.Header("Cache-Control", "no-store")
 			c.JSON(http.StatusOK, gin.H{
 				"version":    version.Version,
 				"commit":     version.Commit,
@@ -202,23 +207,37 @@ func New(d Deps) *gin.Engine {
 		abs, err := filepath.Abs(d.FrontendDir)
 		if err == nil {
 			if st, err := os.Stat(abs); err == nil && st.IsDir() {
-				r.Static("/css", filepath.Join(abs, "css"))
-				r.Static("/js", filepath.Join(abs, "js"))
-				r.Static("/assets", filepath.Join(abs, "assets"))
-				r.StaticFile("/manifest.webmanifest", filepath.Join(abs, "manifest.webmanifest"))
-				r.StaticFile("/sw.js", filepath.Join(abs, "sw.js"))
-				// Apple / common favicon paths
-				r.StaticFile("/favicon.png", filepath.Join(abs, "assets/brand/app-icon-192.png"))
-				r.StaticFile("/apple-touch-icon.png", filepath.Join(abs, "assets/brand/app-icon-192.png"))
-				r.GET("/", func(c *gin.Context) {
+				frontendFS := os.DirFS(abs)
+
+				// HTML, service worker, manifest, JS, and CSS must always revalidate
+				// so Safari/WebKit never mixes stale and new app files across deploys.
+				revalidate := r.Group("", cacheControl("no-cache"))
+				revalidate.Static("/css", filepath.Join(abs, "css"))
+				revalidate.Static("/js", filepath.Join(abs, "js"))
+				revalidate.StaticFile("/manifest.webmanifest", filepath.Join(abs, "manifest.webmanifest"))
+				swHandler := serveServiceWorker(frontendFS)
+				revalidate.GET("/sw.js", swHandler)
+				revalidate.HEAD("/sw.js", swHandler)
+				indexHandler := func(c *gin.Context) {
 					c.File(filepath.Join(abs, "index.html"))
-				})
+				}
+				revalidate.GET("/", indexHandler)
+				revalidate.HEAD("/", indexHandler)
+
+				// Icons and images may keep longer caching (only on 2xx/304 responses).
+				longCache := r.Group("", successCacheControl("public, max-age=86400"))
+				longCache.Static("/assets", filepath.Join(abs, "assets"))
+				longCache.StaticFile("/favicon.ico", filepath.Join(abs, "favicon.ico"))
+				longCache.StaticFile("/favicon.png", filepath.Join(abs, "assets/brand/app-icon-192.png"))
+				longCache.StaticFile("/apple-touch-icon.png", filepath.Join(abs, "assets/brand/app-icon-192.png"))
+
 				// SPA fallback for non-API paths
 				r.NoRoute(func(c *gin.Context) {
 					if len(c.Request.URL.Path) >= 4 && c.Request.URL.Path[:4] == "/api" {
 						c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 						return
 					}
+					c.Header("Cache-Control", "no-cache")
 					c.File(filepath.Join(abs, "index.html"))
 				})
 			}
@@ -226,6 +245,106 @@ func New(d Deps) *gin.Engine {
 	}
 
 	return r
+}
+
+const swBuildPlaceholder = "__L5S1_BUILD__"
+
+// serveServiceWorker serves frontend/sw.js with the build-derived cache key
+// stamped into the script so every release/commit produces a distinct cache
+// name and byte-different SW file automatically.
+func serveServiceWorker(frontendFS fs.FS) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		raw, err := fs.ReadFile(frontendFS, "sw.js")
+		if err != nil {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		rendered := strings.ReplaceAll(string(raw), swBuildPlaceholder, version.CacheKey())
+		body := []byte(rendered)
+		sum := sha256.Sum256(body)
+		etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+
+		c.Header("Content-Type", "application/javascript; charset=utf-8")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("ETag", etag)
+
+		if etagMatches(c.GetHeader("If-None-Match"), etag) {
+			c.Status(http.StatusNotModified)
+			return
+		}
+		if c.Request.Method == http.MethodHead {
+			c.Header("Content-Length", strconv.Itoa(len(body)))
+			c.Status(http.StatusOK)
+			return
+		}
+		c.Data(http.StatusOK, "application/javascript; charset=utf-8", body)
+	}
+}
+
+func etagMatches(header, etag string) bool {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return false
+	}
+	if header == "*" {
+		return true
+	}
+	for _, part := range strings.Split(header, ",") {
+		tag := strings.TrimSpace(part)
+		tag = strings.TrimPrefix(tag, "W/")
+		if tag == etag {
+			return true
+		}
+	}
+	return false
+}
+
+func cacheControl(value string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", value)
+		c.Next()
+	}
+}
+
+type statusCacheWriter struct {
+	gin.ResponseWriter
+	cacheControl string
+}
+
+func (w *statusCacheWriter) applyIfSuccess() {
+	if w.Written() {
+		return
+	}
+	if w.Status() < 400 && w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", w.cacheControl)
+	}
+}
+
+func (w *statusCacheWriter) WriteHeaderNow() {
+	w.applyIfSuccess()
+	w.ResponseWriter.WriteHeaderNow()
+}
+
+func (w *statusCacheWriter) Write(b []byte) (int, error) {
+	w.applyIfSuccess()
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusCacheWriter) WriteString(s string) (int, error) {
+	w.applyIfSuccess()
+	return w.ResponseWriter.WriteString(s)
+}
+
+func successCacheControl(value string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		w := &statusCacheWriter{
+			ResponseWriter: c.Writer,
+			cacheControl:   value,
+		}
+		c.Writer = w
+		c.Next()
+		w.applyIfSuccess()
+	}
 }
 
 // corsMiddleware allows cross-origin requests only from configured origins

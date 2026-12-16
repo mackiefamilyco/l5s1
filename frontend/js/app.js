@@ -30,6 +30,7 @@ import {
 } from "./notifications.js";
 import { initThemeSync } from "./theme.js";
 import { APP_COMMIT, APP_VERSION } from "./version.js";
+import { runVersionGuard } from "./version-guard.js";
 
 initThemeSync();
 
@@ -567,9 +568,13 @@ function paintVersion() {
     el.title = `L5S1 ${full}`;
   });
   // Prefer server-reported version when available (matches container image)
-  fetch("/api/version", { credentials: "include" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
+  // and self-heal once per session if client assets lag behind the server.
+  void runVersionGuard({
+    clientVersion: APP_VERSION,
+    clientCommit: APP_COMMIT,
+  })
+    .then((result) => {
+      const data = result?.server;
       if (!data?.display && !data?.version) return;
       const product = data.version ? `v${data.version}` : short;
       const detail = data.display || product;
