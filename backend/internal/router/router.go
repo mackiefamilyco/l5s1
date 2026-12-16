@@ -227,8 +227,22 @@ func New(d Deps) *gin.Engine {
 				indexHandler := func(c *gin.Context) {
 					c.File(filepath.Join(abs, "index.html"))
 				}
-				revalidate.GET("/", indexHandler)
-				revalidate.HEAD("/", indexHandler)
+				// "/" is the public entry point: signed-out visitors without a
+				// deep link get the landing page; everyone else gets the app.
+				rootHandler := func(c *gin.Context) {
+					// Same URL, two documents: caches must key on the cookie.
+					c.Header("Vary", "Cookie")
+					if wantsLanding(c, d.Store, d.CookieName) {
+						c.File(filepath.Join(abs, "landing.html"))
+						return
+					}
+					indexHandler(c)
+				}
+				revalidate.GET("/", rootHandler)
+				revalidate.HEAD("/", rootHandler)
+				// /app always serves the SPA shell (sign-in screen when signed out).
+				revalidate.GET("/app", indexHandler)
+				revalidate.HEAD("/app", indexHandler)
 
 				// Icons and images may keep longer caching (only on 2xx/304 responses).
 				longCache := r.Group("", successCacheControl("public, max-age=86400"))
@@ -251,6 +265,25 @@ func New(d Deps) *gin.Engine {
 	}
 
 	return r
+}
+
+// wantsLanding reports whether GET / should show the landing page: no query
+// string (invite links, ?mode= push taps and similar deep links carry one) and
+// no valid session cookie. URL fragments never reach the server; landing.js
+// forwards those to /app in the browser.
+func wantsLanding(c *gin.Context, store *auth.Store, cookieName string) bool {
+	if c.Request.URL.RawQuery != "" {
+		return false
+	}
+	if store == nil {
+		return true
+	}
+	token, err := c.Cookie(cookieName)
+	if err != nil || token == "" {
+		return true
+	}
+	_, ok := store.GetAppSession(token)
+	return !ok
 }
 
 const swBuildPlaceholder = "__L5S1_BUILD__"

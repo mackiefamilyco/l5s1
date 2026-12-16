@@ -2,10 +2,17 @@
 const CACHE_PREFIX = "l5s1-";
 // Build stamp is injected server-side from internal/version (VERSION + COMMIT).
 const CACHE = `${CACHE_PREFIX}__L5S1_BUILD__`;
+// "/" is intentionally NOT precached or cached: the server serves the landing
+// page to signed-out visitors and the app shell to signed-in users from the
+// same URL, so a cached "/" could show the wrong one. "/app" is the app shell.
+const APP_SHELL = "/app";
 const PRECACHE = [
-  "/",
+  APP_SHELL,
   "/css/app.css",
   "/css/polish.css",
+  "/css/landing.css",
+  "/js/landing.js",
+  "/js/landing-route.js",
   "/js/theme-init.js",
   "/js/theme.js",
   "/js/a11y.js",
@@ -119,7 +126,8 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(makeRevalidateRequest(request))
       .then((resp) => {
-        if (resp.ok) {
+        // Never cache "/" (landing vs app depends on the session cookie).
+        if (resp.ok && !(isNavigation && url.pathname === "/")) {
           const clone = resp.clone();
           caches
             .open(CACHE)
@@ -130,10 +138,11 @@ self.addEventListener("fetch", (event) => {
       })
       .catch(async () => {
         const cache = await caches.open(CACHE);
-        const cached = await cache.match(request);
+        const cached =
+          isNavigation && url.pathname === "/" ? null : await cache.match(request);
         if (cached) return cached;
         if (isNavigation) {
-          const shell = await cache.match("/");
+          const shell = await cache.match(APP_SHELL);
           if (shell) return shell;
         }
         return Response.error();
