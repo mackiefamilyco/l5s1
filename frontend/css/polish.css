@@ -1624,3 +1624,8 @@ label.checkbox input[type="checkbox"] {
     height: 1.1rem;
   }
 }
+
+/* Link back to the public landing page; pointless in an installed PWA (it redirects to /app). */
+.auth-about { margin: 0.5rem 0 0; font-size: 0.95rem; }
+.auth-about a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (display-mode: standalone) { .auth-about { display: none; } }
