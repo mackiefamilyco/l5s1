@@ -1,32 +1,24 @@
 /* DOM-free routing decision for the public landing page (testable with node --test). */
 
-export const LAST_USERNAME_KEY = "l5s1-last-username";
 export const APP_PATH = "/app";
 
 /**
  * Decide whether the landing page should hand off to the app shell.
  * The server already sends signed-in sessions and any URL with a query string
- * straight to the app; this covers what only the browser can see.
+ * straight to the app. The only browser-side rule: an installed PWA
+ * (standalone) launch always goes to the app, whether or not a session or
+ * remembered username exists (sessions are lost on server restart).
  *
- * - hash present  -> deep link, go to app
- * - installed PWA (standalone) AND a returning user -> go to app
+ * URL fragments are NOT forwarded: the app has no hash routes, so in-page
+ * anchors such as the skip link (#main) and #demo must stay on the landing page.
  */
-export function shouldEnterApp({ standalone = false, hasLastUsername = false, hash = "" } = {}) {
-  if (hash && hash !== "#") return true;
-  return Boolean(standalone && hasLastUsername);
+export function shouldEnterApp({ standalone = false } = {}) {
+  return Boolean(standalone);
 }
 
 /** Target URL in the app, preserving query and hash. */
 export function appTarget(search = "", hash = "") {
   return `${APP_PATH}${search || ""}${hash || ""}`;
-}
-
-export function readHasLastUsername(storage) {
-  try {
-    return Boolean(storage && storage.getItem(LAST_USERNAME_KEY));
-  } catch {
-    return false;
-  }
 }
 
 export function isStandalone(win) {

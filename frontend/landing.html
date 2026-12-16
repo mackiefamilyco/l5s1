@@ -40,6 +40,7 @@
           <div class="lp-cta-row">
             <a class="lp-btn lp-btn--primary lp-btn--lg" href="/app">Sign in</a>
             <a class="lp-btn lp-btn--ghost lp-btn--lg" href="/app">Have an invite? Sign in</a>
+            <a class="lp-btn lp-btn--ghost lp-btn--lg" href="#demo">See a demo</a>
           </div>
           <p class="lp-note">Accounts are by invite. Use your invite code on the sign-in screen to create your account.</p>
           <p class="lp-name-note">Why the name? It started as a log for L5–S1 spine symptoms and has grown into a log for many conditions.</p>
@@ -103,7 +104,7 @@
           </li>
           <li class="lp-feature">
             <h3>Dark mode</h3>
-            <p>Easy on the eyes at night, with a light theme and larger tap targets by day.</p>
+            <p>A dark theme for night, a light theme for day.</p>
           </li>
           <li class="lp-feature">
             <h3>Passkey sign-in</h3>
@@ -182,6 +183,38 @@
             </div>
             <figcaption>Choose which tags you see.</figcaption>
           </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp-section" id="demo" aria-labelledby="demo-title">
+      <div class="lp-wrap">
+        <h2 id="demo-title">See a demo</h2>
+        <p class="lp-sub"><span class="lp-badge">Demo — sample data</span> Try it here. Nothing is saved or sent anywhere, and it resets when you reload.</p>
+        <div class="lp-demo" id="demo-app">
+          <p class="lp-demo-label" id="demo-pain-label">Pick a pain level</p>
+          <div class="lp-demo-grid" role="group" aria-labelledby="demo-pain-label">
+            <button type="button" class="lp-demo-btn" data-demo-pain="1" aria-pressed="false">1</button>
+            <button type="button" class="lp-demo-btn" data-demo-pain="2" aria-pressed="false">2</button>
+            <button type="button" class="lp-demo-btn" data-demo-pain="3" aria-pressed="false">3</button>
+            <button type="button" class="lp-demo-btn" data-demo-pain="4" aria-pressed="false">4</button>
+            <button type="button" class="lp-demo-btn" data-demo-pain="5" aria-pressed="false">5</button>
+            <button type="button" class="lp-demo-btn" data-demo-pain="6" aria-pressed="false">6</button>
+            <button type="button" class="lp-demo-btn" data-demo-pain="7" aria-pressed="false">7</button>
+            <button type="button" class="lp-demo-btn" data-demo-pain="8" aria-pressed="false">8</button>
+            <button type="button" class="lp-demo-btn" data-demo-pain="9" aria-pressed="false">9</button>
+            <button type="button" class="lp-demo-btn" data-demo-pain="10" aria-pressed="false">10</button>
+          </div>
+          <p class="lp-demo-label" id="demo-tags-label">Add tags</p>
+          <div class="lp-demo-tags" role="group" aria-labelledby="demo-tags-label">
+            <button type="button" class="lp-demo-tag" data-demo-tag="Stiff" aria-pressed="false">Stiff</button>
+            <button type="button" class="lp-demo-tag" data-demo-tag="Morning" aria-pressed="false">Morning</button>
+            <button type="button" class="lp-demo-tag" data-demo-tag="After walk" aria-pressed="false">After walk</button>
+            <button type="button" class="lp-demo-tag" data-demo-tag="Numbness" aria-pressed="false">Numbness</button>
+          </div>
+          <button type="button" class="lp-btn lp-btn--primary" id="demo-add" disabled>Add sample entry</button>
+          <h3 class="lp-demo-sub">Sample entries</h3>
+          <ol class="lp-demo-list" id="demo-list" aria-live="polite"></ol>
         </div>
       </div>
     </section>

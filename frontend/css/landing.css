@@ -207,3 +207,34 @@ body.landing { overflow-x: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   .lp-btn { transition: background-color 0.15s ease; }
 }
+
+/* Demo */
+.lp-badge {
+  display: inline-block;
+  padding: 0.15rem 0.7rem;
+  border-radius: var(--radius-pill);
+  background: var(--warning-soft);
+  color: #7a3e00;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+:root[data-theme="dark"] .lp-badge { background: #4a3300; color: #ffe2a8; }
+.lp-demo { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 1.25rem; max-width: 34rem; }
+.lp-demo-label { margin: 0 0 0.5rem; font-weight: 600; }
+.lp-demo-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 1rem; }
+.lp-demo-tags { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+.lp-demo-btn, .lp-demo-tag {
+  min-height: 44px; min-width: 44px; padding: 0.4rem 0.9rem; box-sizing: border-box;
+  border: 2px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface-soft); color: var(--text); font: 600 1rem var(--font); cursor: pointer;
+}
+.lp-demo-tag { border-radius: var(--radius-pill); }
+.lp-demo-btn[aria-pressed="true"], .lp-demo-tag[aria-pressed="true"] { background: var(--primary-ink); border-color: var(--primary-ink); color: #ffffff; }
+.lp-demo-btn:focus-visible, .lp-demo-tag:focus-visible, #demo-add:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+#demo-add:disabled { opacity: 0.55; cursor: not-allowed; }
+.lp-demo-sub { margin: 1.25rem 0 0.5rem; font-size: 1rem; }
+.lp-demo-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.lp-demo-entry { padding: 0.6rem 0.8rem; border-radius: var(--radius-sm); background: var(--surface-soft); border-left: 6px solid var(--border-strong); }
+.lp-demo-entry--low { border-left-color: var(--pain-low); }
+.lp-demo-entry--mid { border-left-color: var(--pain-mid); }
+.lp-demo-entry--high { border-left-color: var(--pain-high); }

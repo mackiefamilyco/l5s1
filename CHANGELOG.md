@@ -24,11 +24,13 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
   - Accessibility pass: added missing `<label>` on the Partner observation textarea, consistent high-contrast `:focus-visible` outlines in light and dark mode, 44px minimum tap targets on interactive controls, and raised UI copy below `0.85rem` to at least `0.85rem` (keeping only tiny spatial badge/chart-axis exceptions).
 - **Tests:** added Go migration and API tests (`backend/internal/database/quick_wins_migration_test.go`, `backend/tests/quick_wins_test.go`, updated `combined_migrations_test.go`) and frontend unit tests (`frontend/tests/doctor-sheet.test.js`, `frontend/tests/ios-install.test.js`, plus additions in `helpers.test.js`, `tag-groups.test.js`, and `theme.test.js`).
 - **Public landing page for signed-out visitors:** `GET /` now serves `frontend/landing.html` (hero "Log in seconds on a bad day", feature list, fake-data SVG/CSS sample views, invite-only access note, footer disclaimer, "A SteadyHarden product", placeholder privacy/terms text) to visitors without a valid session cookie and without a query string. Signed-in users, any `/?query` deep link (`?invite=`, `?mode=`), `/app` and every other SPA path still get the app. `/app` is a new explicit app-shell route; "Sign in" buttons link there. `/` responses send `Cache-Control: no-cache` and `Vary: Cookie`.
-- `frontend/js/landing.js` + DOM-free `frontend/js/landing-route.js`: forwards `#hash` deep links and installed PWA (standalone) users who have signed in on this device (`l5s1-last-username`) to `/app`. New `frontend/css/landing.css` reuses the app theme tokens (light/dark).
+- `frontend/js/landing.js` + DOM-free `frontend/js/landing-route.js`: sends every installed PWA (standalone) launch to `/app`, regardless of session or remembered username. Fragments are not forwarded (the app has no hash routes), so in-page anchors like the skip link keep working. New `frontend/css/landing.css` reuses the app theme tokens (light/dark).
+- "See a demo" section: in-memory sample entries on hard-coded fake data, labelled "Demo — sample data" (`frontend/js/landing-demo.js`); no API calls and no storage reads/writes.
+- "What is L5S1?" link on the app sign-in screen back to `/` (hidden in the installed PWA).
 - Go tests `backend/tests/landing_routes_test.go` and frontend `tests/landing-route.test.js`.
 
 ### Changed
-- `frontend/sw.js`: precaches the app shell as `/app` instead of `/`, never caches navigations to `/` (landing vs app depends on the session), and falls back offline to the `/app` shell. Landing JS/CSS added to `PRECACHE`.
+- `frontend/sw.js`: precaches the app shell as `/app` instead of `/`, never caches navigations to `/` (landing vs app depends on the session), and falls back offline to the `/app` shell. Landing JS/CSS go in a separate `PRECACHE_OPTIONAL` list cached with `Promise.allSettled`, so a landing asset failure cannot block a service worker update; `/app` and the app assets stay in the strict `cache.addAll` list.
 
 ### Fixed
 - **PWA cache consistency (prevent mixed stale/new frontend assets across deploys):**

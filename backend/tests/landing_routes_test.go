@@ -104,7 +104,7 @@ func TestDeepLinksReachApp(t *testing.T) {
 
 func TestLandingAssetsAndAPI404(t *testing.T) {
 	r, _ := newLandingEnv(t)
-	for _, p := range []string{"/css/landing.css", "/js/landing.js", "/js/landing-route.js"} {
+	for _, p := range []string{"/css/landing.css", "/js/landing.js", "/js/landing-route.js", "/js/landing-demo.js"} {
 		w := get(r, http.MethodGet, p, "")
 		require.Equal(t, http.StatusOK, w.Code, p)
 		require.Equal(t, "no-cache", w.Header().Get("Cache-Control"), p)
@@ -114,4 +114,12 @@ func TestLandingAssetsAndAPI404(t *testing.T) {
 	require.Contains(t, w.Header().Get("Content-Type"), "application/json")
 	w = get(r, http.MethodGet, "/api/nope", "whatever")
 	require.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestAppShellHasSignInAndWayBack(t *testing.T) {
+	r, _ := newLandingEnv(t)
+	w := get(r, http.MethodGet, "/app", "")
+	body := w.Body.String()
+	require.Contains(t, body, `id="btn-login-discoverable"`)
+	require.Contains(t, body, `href="/">What is L5S1?`)
 }

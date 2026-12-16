@@ -123,7 +123,7 @@ Admins can also download a snapshot from a signed-in browser session: `GET /api/
 
 ## Landing page
 
-Signed-out visitors to `/` see a static landing page (`frontend/landing.html`); signed-in users, `/?...` deep links, `/app` and the installed PWA (for returning users) go to the app. See `docs/ARCHITECTURE.md` (Landing page and entry routing). Signups stay invite-only.
+Signed-out visitors to `/` see a static landing page (`frontend/landing.html`); signed-in users, `/?...` deep links, `/app` and the installed PWA (any standalone launch) go to the app. See `docs/ARCHITECTURE.md` (Landing page and entry routing). Signups stay invite-only.
 
 ## Local development
 

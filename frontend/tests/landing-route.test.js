@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import {
   appTarget,
   isStandalone,
-  readHasLastUsername,
   shouldEnterApp,
 } from "../js/landing-route.js";
 
@@ -15,36 +14,28 @@ const FRONTEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 test("plain browser visit stays on landing", () => {
   assert.equal(shouldEnterApp({}), false);
-  assert.equal(shouldEnterApp({ hasLastUsername: true }), false);
-  assert.equal(shouldEnterApp({ standalone: true }), false);
+  assert.equal(shouldEnterApp({ standalone: false }), false);
 });
 
-test("installed PWA with a returning user goes to the app", () => {
-  assert.equal(shouldEnterApp({ standalone: true, hasLastUsername: true }), true);
+test("any standalone launch goes to the app, even without a remembered username", () => {
+  assert.equal(shouldEnterApp({ standalone: true }), true);
 });
 
-test("hash deep links go to the app, bare # does not", () => {
-  assert.equal(shouldEnterApp({ hash: "#summary" }), true);
-  assert.equal(shouldEnterApp({ hash: "#" }), false);
+test("in-page anchors are never treated as app deep links", () => {
+  // The skip link (#main) and #demo must stay on the landing page.
+  assert.equal(shouldEnterApp({ hash: "#main" }), false);
+  assert.equal(shouldEnterApp({ hash: "#demo" }), false);
+  assert.equal(shouldEnterApp({ standalone: false, hash: "#summary" }), false);
+});
+
+test("landing.js does not redirect on hash alone", () => {
+  const src = fs.readFileSync(path.join(FRONTEND_DIR, "js", "landing.js"), "utf8");
+  assert.ok(!/shouldEnterApp\(\{[^}]*hash/.test(src));
 });
 
 test("appTarget preserves query and hash", () => {
   assert.equal(appTarget(), "/app");
   assert.equal(appTarget("?mode=partner", "#x"), "/app?mode=partner#x");
-});
-
-test("readHasLastUsername tolerates missing or throwing storage", () => {
-  assert.equal(readHasLastUsername(null), false);
-  assert.equal(readHasLastUsername({ getItem: () => "tom" }), true);
-  assert.equal(readHasLastUsername({ getItem: () => null }), false);
-  assert.equal(
-    readHasLastUsername({
-      getItem() {
-        throw new Error("denied");
-      },
-    }),
-    false
-  );
 });
 
 test("isStandalone checks navigator.standalone and display-mode", () => {
@@ -75,4 +66,11 @@ test("sw.js precaches landing assets and the /app shell, not /", () => {
   assert.ok(!/PRECACHE = \[\s*"\/",/.test(sw), "PRECACHE must not contain /");
   assert.ok(sw.includes('"/css/landing.css"'));
   assert.ok(sw.includes('"/js/landing-route.js"'));
+  assert.ok(sw.includes('"/js/landing-demo.js"'));
+  // landing extras are tolerant (allSettled); /app stays in the strict list
+  assert.ok(sw.includes("PRECACHE_OPTIONAL"));
+  assert.ok(sw.includes("Promise.allSettled"));
+  const strict = sw.slice(sw.indexOf("const PRECACHE = ["), sw.indexOf("const PRECACHE_OPTIONAL"));
+  assert.ok(strict.includes("APP_SHELL"));
+  assert.ok(!strict.includes("landing"));
 });

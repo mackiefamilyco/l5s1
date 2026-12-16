@@ -10,9 +10,6 @@ const PRECACHE = [
   APP_SHELL,
   "/css/app.css",
   "/css/polish.css",
-  "/css/landing.css",
-  "/js/landing.js",
-  "/js/landing-route.js",
   "/js/theme-init.js",
   "/js/theme.js",
   "/js/a11y.js",
@@ -41,6 +38,14 @@ const PRECACHE = [
   "/assets/brand/app-icon-192.png",
   "/assets/brand/app-icon-512.png",
 ];
+// Landing extras are precached tolerantly: a failure here must never block a
+// service worker update for existing app users.
+const PRECACHE_OPTIONAL = [
+  "/css/landing.css",
+  "/js/landing.js",
+  "/js/landing-route.js",
+  "/js/landing-demo.js",
+];
 
 function isCacheableImage(request, url) {
   if (request.destination === "image") return true;
@@ -67,7 +72,16 @@ self.addEventListener("install", (event) => {
     caches
       .open(CACHE)
       .then((cache) =>
-        cache.addAll(PRECACHE.map((url) => new Request(url, { cache: "reload" })))
+        // Essential app shell: strict (atomic) so a broken build never activates.
+        cache
+          .addAll(PRECACHE.map((url) => new Request(url, { cache: "reload" })))
+          .then(() =>
+            Promise.allSettled(
+              PRECACHE_OPTIONAL.map((url) =>
+                cache.add(new Request(url, { cache: "reload" }))
+              )
+            )
+          )
       )
   );
 });
