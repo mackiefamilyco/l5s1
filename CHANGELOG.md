@@ -8,6 +8,10 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 
 ## [Unreleased]
 
+### Docs
+- README refresh (`README.md`, `README.dev.md`): plain-language intro (what l5s1 is and who it is for), a phone-width screenshot gallery in `docs/screenshots/` made only from fake demo data (landing page, check-in in light and dark mode, tags and favourites, timeline, summary charts, doctor sheet and questions to ask), a short plain feature overview, a short Quick start with self-host pointer, and the "Not medical advice" note kept near the top. Existing setup, configuration and backup sections are unchanged apart from updating the example image tag to `v0.0.1-beta.38`.
+- `VERSION` updated from `0.0.1-beta.36` to `0.0.1-beta.38` to match the latest release tag.
+
 ### Added
 - **"Repeat last" check-in button (`frontend/js/patient.js`, `frontend/js/helpers.js`):** adds a one-tap **Repeat last** button on the check-in form that pre-fills pain level, tags, and notes from the signed-in user's most recent non-observation entry (combining server history and pending offline-queue entries) without saving automatically or touching the **When** backdating field. Automatically hidden/disabled when the user has no earlier entries and fails gracefully if the last entry cannot be fetched.
 - **Favourite tags (backend + frontend):**

@@ -3,7 +3,7 @@
 > **Live app:** [https://l5s1.com](https://l5s1.com)  
 > Active development lives on **`dev`**. **`main`** is a short landing README.
 
-**Current version:** see [`VERSION`](./VERSION) → **v0.0.1-beta.36**
+**Current version:** see [`VERSION`](./VERSION) → **v0.0.1-beta.38**
 
 <p align="center">
   <img src="branding/logo-lockup-readme.png" alt="L5S1" width="220" />
@@ -15,11 +15,45 @@
 
 ## About
 
+**l5s1** is a pain and symptom tracker you can install on your phone. Tap a pain level, pick a few tags, add a note, and you are done in seconds, even on a bad day. It is for people who live with ongoing pain or several overlapping conditions, and for the partner or family member who helps them keep track.
+
+Sign-in uses passkeys (no passwords). Optional condition packs (spine/stenosis, diabetes, UC/IBD, heart, sleep apnea) choose which tags show up in the check-in, and a care partner you approve can add observations and see your visit summary. Signed-out visitors to [l5s1.com](https://l5s1.com) see a short landing page with a fake-data demo; the app itself lives at `/app`. Accounts are invite-only.
+
+> **Not medical advice.** L5S1 is a personal logging tool. It is not a medical device and does not diagnose, treat, monitor or give medical advice, and it is not a substitute for professional care.
+
 **l5s1 is part of SteadyHarden, a trade name of Mackie Family Co. LLC.**
 
-L5S1 is a **passwordless progressive web app** for personal multi-condition symptom and measurement logging. It gives people with several overlapping issues a **private, low-friction daily log** that they can share selectively with a care partner or a clinician. Optional condition packs (spine/stenosis, diabetes, UC/IBD, heart, sleep apnea) choose which tags appear in the check-in.
+## Screenshots
 
-> **Not a medical device.** L5S1 is a personal logging tool. It does not diagnose, treat, monitor or give medical advice, and it is not a substitute for professional care.
+All screenshots use made-up demo data (a demo user "Alex" and partner "Sam"), captured at phone width.
+
+<p align="center">
+  <img src="docs/screenshots/landing-light.png" alt="Landing page: Log in seconds on a bad day" width="200" />
+  <img src="docs/screenshots/checkin-light.png" alt="Daily check-in with pain level 6 labelled Moderate, limits activity, and the Repeat last button" width="200" />
+  <img src="docs/screenshots/tags-favourites.png" alt="Tag picker with a Favourites group on top and the Stenosis / spine group expanded" width="200" />
+  <img src="docs/screenshots/timeline.png" alt="Recent entries timeline with pain levels, tags, a partner observation, and Edit / Delete buttons" width="200" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/summary.png" alt="Visit summary with overview stats, pain-over-time chart and pain distribution" width="200" />
+  <img src="docs/screenshots/doctor-sheet.png" alt="Doctor sheet with average pain, pain range, worst days and top tags" width="200" />
+  <img src="docs/screenshots/doctor-questions.png" alt="Doctor sheet Questions to ask list" width="200" />
+  <img src="docs/screenshots/checkin-dark.png" alt="Daily check-in in dark mode" width="200" />
+</p>
+
+Top row, left to right: landing page, check-in (light), tags and favourites, timeline. Bottom row: summary charts, doctor sheet, questions to ask, check-in (dark).
+
+## Features
+
+- **Quick check-ins:** a 1-10 pain grid with word labels, a "No pain / not about pain" option for things like blood pressure, glucose or sleep, notes, and one-tap **Repeat last**.
+- **Tags that fit you:** condition packs you switch on in Profile, plus **Favourite tags** pinned to the top.
+- **Timeline:** recent entries with Edit / Delete, and backdating with **When**.
+- **Partner notes:** share your log with a care partner you choose; they can add observations.
+- **Visit summary and Doctor sheet:** averages, a pain-over-time chart, tag counts, partner notes, and a printable one-page doctor sheet with a **Questions to ask** list.
+- **Works offline and installs like an app:** offline check-in queue, installable PWA with an iPhone Add to Home Screen hint, optional push notifications.
+- **Comfort and access:** Auto / Light / Dark theme, a **Large text** option, and export to CSV or JSON.
+- **Passkey sign-in** with device codes to add another phone or laptop.
+
+Details:
 
 | | |
 |--|--|
@@ -28,13 +62,22 @@ L5S1 is a **passwordless progressive web app** for personal multi-condition symp
 | **Stack** | Go (Gin) + SQLite · vanilla SPA/PWA · multi-arch images on GHCR |
 | **Multi-device** | User-minted 8-digit device codes (`xxxx-xxxx`) to enroll another phone/laptop |
 
-### Product surface
 
 - **Patient** — 1–10 colour-coded pain tap grid with plain-language word labels (so meaning is never conveyed by colour alone) plus **"No pain / not about pain"** (`0` = non-pain check-in such as BP, glucose or sleep, shown as **Check-in** and excluded from pain averages/histograms/daily trends while kept in counts and timeline), one-tap **Repeat last** button (pre-fills pain, tags, and notes from your latest check-in or offline queue without saving or overwriting backdating), collapsible **When: Now** backdating (`created_at`), offline check-in queue (`l5s1.offlineQueue.v1` with `client_key` idempotent FIFO sync, waiting bar, and **Could not sync** discard list), notes, curated tags (filtered by the condition packs you enable; groups other than General and Favourites are collapsible and show a selected count; pin **Favourite tags** from the check-in picker or Profile so they stay at the top across your devices); the selection survives tab switches and is cleared only after a save; Recent entries have visible Edit / Delete buttons (delete always asks to confirm; swipe is an optional shortcut); **Auto / Light / Dark** theme and **Large text** toggle in Profile (applied pre-paint); iPhone/iPad Safari **Add to Home Screen** help card (dismissible); export your logs as CSV (with `author_name`, readable `tag_labels`, and spreadsheet formula neutralization) or JSON  
 - **Partner** — observation access granted by the patient (roles never change); partners can edit (text/pain/time) or delete only their own observations while they still have write access, and authorized partners (including read-only links) have a read-only **Visit summary** tab per linked patient (`GET /api/logs/summary?patient_id=<id>`); the tab opens straight to the timeline when one person is linked and refreshes on every visit or push tap; read-only links hide the observation form; "Share my log" lists who can see your log with a Revoke button  
 - **Visit summary & Doctor sheet** — overview stats (using `pain_count`, showing **No pain readings** when none), inline SVG pain-over-time trend chart (daily avg + min/max whiskers + toggleable data table, dark-mode and print-friendly), pain histogram, tag frequency, full expandable timeline (**Showing 40 of N — Show all**), collapsible **Dates** disclosure with global and per-condition last-visit dates (`/api/auth/last-visits/:pack`, showing effective date and fallback source) and per-condition focus; printable **Doctor sheet** one-page view with average pain, range, worst days, top tags, partner notes, and an editable server-saved **Questions to ask** list (`/api/auth/doctor-questions`); exam-room print layout, in-app share/copy dialog including all period observations, and PWA cache guard (network-first app shell with build-stamped service worker cache, `Cache-Control: no-cache` revalidation, startup version-mismatch self-heal, and an **Update available — Reload** toast for waiting service workers)  
 - **Notifications** — in-app notifications between patient and partner, plus optional Web Push (VAPID) with per-device subscription status (`This device: on/off, N devices total`)  
 - **Admin** — Instance card (`ALLOW_SIGNUPS` switch with safety warning + "Download database backup", containing all data — store securely), invite codes, user lock/role selector/email (with last-active-admin safety rails), passkey revoke, tag catalog (default vs custom, optional pack assignment via `pack_key`)
+
+## Quick start
+
+```bash
+git clone https://github.com/mackiefamilyco/l5s1.git
+cd l5s1 && git checkout dev
+make up        # builds and starts the Docker stack on http://localhost:8080
+```
+
+For a published image instead, see [Run a tagged beta locally](#run-a-tagged-beta-locally). To host it on your own server behind Traefik, see [`deploy/lazyapp/`](./deploy/lazyapp/). More detail is under [Local development](#local-development).
 
 ## Container images (GHCR)
 
@@ -48,7 +91,7 @@ beta.35**; do not use it for new deployments.
 
 | Tag | Meaning |
 |-----|---------|
-| `ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.36` | Immutable beta tag |
+| `ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.38` | Immutable beta tag (example: the current beta) |
 | `ghcr.io/mackiefamilyco/l5s1:latest` | Newest beta tag |
 | `ghcr.io/mackiefamilyco/l5s1:dev` | Alias of newest beta |
 | `ghcr.io/mackiefamilyco/l5s1:sha-<short>` | Exact commit from that tag build |
@@ -56,7 +99,7 @@ beta.35**; do not use it for new deployments.
 ### Run a tagged beta locally
 
 ```bash
-docker pull ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.36
+docker pull ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.38
 
 docker run --rm -p 8080:8080 \
   -e WEBAUTHN_RP_ID=localhost \
@@ -65,7 +108,7 @@ docker run --rm -p 8080:8080 \
   -e ALLOW_SIGNUPS=true \
   -e SEED_DEMO_ACCOUNTS=true \
   -v l5s1-data:/data \
-  ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.36
+  ghcr.io/mackiefamilyco/l5s1:v0.0.1-beta.38
 ```
 
 Open **http://localhost:8080** only (not `127.0.0.1`) so WebAuthn works.
