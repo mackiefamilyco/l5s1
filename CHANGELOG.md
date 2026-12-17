@@ -6,7 +6,7 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 
 > Image pull commands in entries up to `v0.0.1-beta.35` used the pre-move owner path, shown here as `<previous-owner>`.
 
-## [Unreleased] (beta.39)
+## [0.0.1-beta.39] — 2026-12-16
 
 ### Docs
 - README refresh (`README.md`, `README.dev.md`): plain-language intro (what l5s1 is and who it is for), a phone-width screenshot gallery in `docs/screenshots/` made only from fake demo data (landing page, check-in in light and dark mode, tags and favourites, timeline, summary charts, doctor sheet and questions to ask), a short plain feature overview, a short Quick start with self-host pointer, and the "Not medical advice" note kept near the top. Existing setup, configuration and backup sections are unchanged apart from updating the example image tag to `v0.0.1-beta.38`.

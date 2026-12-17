@@ -5,7 +5,7 @@ package version
 import "strings"
 
 // Version is the semver-ish product version (e.g. 0.0.1-beta.36).
-var Version = "0.0.1-beta.36"
+var Version = "0.0.1-beta.39"
 
 // Commit is the short git SHA when built from CI; empty for local.
 var Commit = "dev"
