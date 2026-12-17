@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   MAX_DOCTOR_QUESTIONS,
   buildDoctorSheetModel,
+  createDoctorQuestionsController,
   normalizeDoctorQuestions,
   pickTopTags,
   pickWorstDays,
@@ -86,4 +87,120 @@ test("buildDoctorSheetModel and renderDoctorSheetHTML include metrics, notes, an
   // CSP safety: no inline styles or scripts
   assert.doesNotMatch(html, /\sstyle=/i);
   assert.doesNotMatch(html, /<script/i);
+});
+
+test("doctor questions controller preserves typed text on add failure and clears only on retry success", async () => {
+  let shouldFail = true;
+  const ctrl = createDoctorQuestionsController({
+    persist: async (list) => {
+      if (shouldFail) throw new Error("Server temporarily unavailable");
+      return { questions: list };
+    },
+  });
+  ctrl.setQuestions(["Existing question"]);
+
+  const ok1 = await ctrl.addQuestion("Ask about nerve block?");
+  assert.equal(ok1, false);
+  assert.equal(ctrl.state.newDraft, "Ask about nerve block?");
+  assert.equal(ctrl.state.statusError, true);
+  assert.equal(ctrl.state.statusText, "Server temporarily unavailable");
+  assert.deepEqual(ctrl.state.questions, ["Existing question"]);
+
+  const modelFail = buildDoctorSheetModel({ patient_name: "Tom" }, ctrl.state.questions);
+  const htmlFail = renderDoctorSheetHTML(modelFail, {
+    readOnly: false,
+    newDraft: ctrl.state.newDraft,
+    statusText: ctrl.state.statusText,
+    statusError: ctrl.state.statusError,
+    idPrefix: "clin",
+  });
+  assert.match(htmlFail, /value="Ask about nerve block\?"[^>]*data-ds-q-new/);
+  assert.match(htmlFail, /class="status error"[^>]*data-ds-q-status>Server temporarily unavailable<\/p>/);
+
+  // Retry succeeds using preserved draft text
+  shouldFail = false;
+  const ok2 = await ctrl.addQuestion();
+  assert.equal(ok2, true);
+  assert.equal(ctrl.state.newDraft, "");
+  assert.equal(ctrl.state.statusError, false);
+  assert.equal(ctrl.state.statusText, "Question added");
+  assert.deepEqual(ctrl.state.questions, ["Existing question", "Ask about nerve block?"]);
+});
+
+test("doctor questions controller preserves typed edit draft on save failure and retries cleanly", async () => {
+  let shouldFail = true;
+  const ctrl = createDoctorQuestionsController({
+    persist: async (list) => {
+      if (shouldFail) throw new Error("Network offline");
+      return { questions: list };
+    },
+  });
+  ctrl.setQuestions(["Old question", "Second question"]);
+  assert.equal(ctrl.startEdit(0), true);
+  ctrl.setEditDraft("Updated question with details");
+
+  const ok1 = await ctrl.saveEditedQuestion(0);
+  assert.equal(ok1, false);
+  assert.equal(ctrl.state.editingIndex, 0);
+  assert.equal(ctrl.state.editDraft, "Updated question with details");
+  assert.equal(ctrl.state.statusError, true);
+  assert.equal(ctrl.state.statusText, "Network offline");
+  assert.deepEqual(ctrl.state.questions, ["Old question", "Second question"]);
+
+  const modelFail = buildDoctorSheetModel({ patient_name: "Tom" }, ctrl.state.questions);
+  const htmlFail = renderDoctorSheetHTML(modelFail, {
+    readOnly: false,
+    editingIndex: ctrl.state.editingIndex,
+    editDraft: ctrl.state.editDraft,
+    statusText: ctrl.state.statusText,
+    statusError: ctrl.state.statusError,
+    idPrefix: "clin",
+  });
+  assert.match(htmlFail, /value="Updated question with details"[^>]*data-ds-q-edit-input="0"/);
+  assert.match(htmlFail, /class="status error"[^>]*data-ds-q-status>Network offline<\/p>/);
+
+  shouldFail = false;
+  const ok2 = await ctrl.saveEditedQuestion(0);
+  assert.equal(ok2, true);
+  assert.equal(ctrl.state.editingIndex, -1);
+  assert.equal(ctrl.state.editDraft, null);
+  assert.equal(ctrl.state.statusError, false);
+  assert.deepEqual(ctrl.state.questions, ["Updated question with details", "Second question"]);
+});
+
+test("read-only partner doctor sheet renders patient doctor_questions without edit controls", () => {
+  const summary = {
+    patient_name: "Alice",
+    count: 2,
+    pain_count: 2,
+    avg_pain: 4.5,
+    min_pain: 3,
+    max_pain: 6,
+    entries_per_week: 1.5,
+    doctor_questions: ["Review MRI timing?", "Adjust PT stretches?"],
+  };
+  const model = buildDoctorSheetModel(summary);
+  assert.deepEqual(model.questions, ["Review MRI timing?", "Adjust PT stretches?"]);
+
+  const html = renderDoctorSheetHTML(model, { readOnly: true, idPrefix: "partner-sum" });
+  assert.match(
+    html,
+    /<ol class="ds-questions-readonly no-print"><li>Review MRI timing\?<\/li><li>Adjust PT stretches\?<\/li><\/ol>/
+  );
+  assert.match(
+    html,
+    /<ol class="ds-questions-print"><li>Review MRI timing\?<\/li><li>Adjust PT stretches\?<\/li><\/ol>/
+  );
+  assert.doesNotMatch(html, /ds-questions-editor/);
+  assert.doesNotMatch(html, /data-ds-q-new/);
+  assert.doesNotMatch(html, /data-ds-q-edit/);
+  assert.doesNotMatch(html, /data-ds-q-remove/);
+  assert.doesNotMatch(html, /data-ds-q-add/);
+  assert.doesNotMatch(html, /\sstyle=/i);
+
+  const emptyModel = buildDoctorSheetModel({ patient_name: "Alice", doctor_questions: [] });
+  const emptyHTML = renderDoctorSheetHTML(emptyModel, { readOnly: true, idPrefix: "partner-sum" });
+  assert.match(emptyHTML, /No questions added yet\./);
+  assert.match(emptyHTML, /ds-questions-blank-lines/);
+  assert.doesNotMatch(emptyHTML, /data-ds-q-new/);
 });

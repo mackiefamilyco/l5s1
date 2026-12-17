@@ -198,3 +198,82 @@ func TestDoctorQuestionsAuthScopingAndCRUD(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &qResp))
 	require.Empty(t, qResp.Questions)
 }
+
+func TestSummaryDoctorQuestionsForPartnerReadOnly(t *testing.T) {
+	e := newEnv(t, nil)
+	pat := e.user(t, "dq_pat", models.RolePatient)
+	roPartner := e.user(t, "dq_ro", models.RolePatient)
+	rwPartner := e.user(t, "dq_rw", models.RolePartner)
+	stranger := e.user(t, "dq_stranger", models.RolePartner)
+	adm := e.user(t, "dq_adm", models.RoleAdmin)
+
+	require.NoError(t, e.db.Create(&models.PartnerAccess{
+		PatientID: pat.ID, PartnerID: roPartner.ID, CanWrite: false,
+	}).Error)
+	require.NoError(t, e.db.Create(&models.PartnerAccess{
+		PatientID: pat.ID, PartnerID: rwPartner.ID, CanWrite: true,
+	}).Error)
+
+	patTok := e.login(t, pat, "")
+	roTok := e.login(t, roPartner, "")
+	rwTok := e.login(t, rwPartner, "")
+	strangerTok := e.login(t, stranger, "")
+	admTok := e.login(t, adm, "")
+
+	wantQuestions := []string{"Ask about MRI results", "Check PT frequency"}
+	w := e.do(http.MethodPut, "/api/auth/doctor-questions", patTok,
+		`{"questions":["Ask about MRI results","Check PT frequency"]}`, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	parseQuestions := func(body []byte) []string {
+		var resp struct {
+			DoctorQuestions []string `json:"doctor_questions"`
+		}
+		require.NoError(t, json.Unmarshal(body, &resp))
+		return resp.DoctorQuestions
+	}
+
+	// Own summary includes saved questions even with 0 logs
+	w = e.do(http.MethodGet, "/api/logs/summary", patTok, "", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, wantQuestions, parseQuestions(w.Body.Bytes()))
+
+	// Read-only partner sees the patient's questions (0 logs case)
+	url := "/api/logs/summary?patient_id=" + pat.ID
+	w = e.do(http.MethodGet, url, roTok, "", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, wantQuestions, parseQuestions(w.Body.Bytes()))
+
+	// Add a patient log so non-empty summary branch is also exercised
+	require.NoError(t, e.db.Create(&models.HealthLog{
+		UserID: pat.ID, AuthorID: pat.ID, PainLevel: 5, ShortNotes: "ache", Tags: "lower-back",
+	}).Error)
+
+	// Read-only partner, read-write partner, and admin all see the patient's questions
+	for _, tok := range []string{roTok, rwTok, admTok} {
+		w = e.do(http.MethodGet, url, tok, "", nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Equal(t, wantQuestions, parseQuestions(w.Body.Bytes()))
+	}
+
+	// Unlinked user is denied (403) and never sees the patient's questions
+	w = e.do(http.MethodGet, url, strangerTok, "", nil)
+	require.Equal(t, http.StatusForbidden, w.Code)
+	require.NotContains(t, w.Body.String(), "Ask about MRI results")
+
+	// Partner attempting PUT /api/auth/doctor-questions (even with patient_id)
+	// only updates their own record and cannot modify the patient's questions
+	w = e.do(http.MethodPut, "/api/auth/doctor-questions?patient_id="+pat.ID, rwTok,
+		`{"patient_id":"`+pat.ID+`","questions":["Partner overwrite attempt"]}`, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	w = e.do(http.MethodGet, url, rwTok, "", nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, wantQuestions, parseQuestions(w.Body.Bytes()))
+
+	// Revoking partner access removes access to summary and doctor_questions
+	require.NoError(t, e.db.Where("patient_id = ? AND partner_id = ?", pat.ID, roPartner.ID).
+		Delete(&models.PartnerAccess{}).Error)
+	w = e.do(http.MethodGet, url, roTok, "", nil)
+	require.Equal(t, http.StatusForbidden, w.Code)
+}

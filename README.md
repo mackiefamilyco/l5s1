@@ -162,7 +162,7 @@ make data-backup            # atomic VACUUM INTO snapshot -> data/backups/ (0600
 make db-check DB=path.db    # read-only foreign_key_check report (use a COPY of live data)
 ```
 
-Admins can also download a snapshot from a signed-in browser session: `GET /api/admin/backup` (`l5s1-backup-<UTC date>.db`, throttled, `no-store`). Before the first start of a release that carries one-time data migrations, the server writes `l5s1.db.pre-beta36-<timestamp>.bak` next to the database (never deleted automatically). Foreign keys are enforced only when `PRAGMA foreign_key_check` finds no orphan rows; otherwise startup logs a WARNING (table/parent/count, no content), deletes nothing and keeps enforcement off. See [`docs/04-docker-passkeys.md`](./docs/04-docker-passkeys.md).
+Admins can also download a snapshot from a signed-in browser session: `GET /api/admin/backup` (`l5s1-backup-<UTC date>.db`, throttled, `no-store`). Before the first start of a release that carries one-time data migrations, the server writes `l5s1.db.pre-migrate-<version>-<timestamp>.bak` next to the database (never deleted automatically). Foreign keys are enforced only when `PRAGMA foreign_key_check` finds no orphan rows; otherwise startup logs a WARNING (table/parent/count, no content), deletes nothing and keeps enforcement off. See [`docs/04-docker-passkeys.md`](./docs/04-docker-passkeys.md).
 
 ## Landing page
 

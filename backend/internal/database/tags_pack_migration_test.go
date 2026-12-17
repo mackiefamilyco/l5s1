@@ -46,7 +46,7 @@ func TestTagsPackKeyMigrationBackupAndIdempotent(t *testing.T) {
 	require.NoError(t, err)
 
 	// Pre-migration backup must exist and hold the legacy schema (no pack_key column) + legacy custom tag.
-	baks, err := filepath.Glob(path + ".pre-beta36-*.bak")
+	baks, err := filepath.Glob(path + ".pre-migrate-*.bak")
 	require.NoError(t, err)
 	require.Len(t, baks, 1)
 	st, err := os.Stat(baks[0])
@@ -99,7 +99,7 @@ func TestTagsPackKeyMigrationBackupAndIdempotent(t *testing.T) {
 		require.NoError(t, sqlDB.Close())
 	}
 
-	baks, err = filepath.Glob(path + ".pre-beta36-*.bak")
+	baks, err = filepath.Glob(path + ".pre-migrate-*.bak")
 	require.NoError(t, err)
 	require.Len(t, baks, 1, "no new backup after migration is recorded")
 }

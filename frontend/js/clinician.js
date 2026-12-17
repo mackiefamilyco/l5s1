@@ -3,10 +3,8 @@ import { api } from "./api.js";
 import { appShareText } from "./dialog.js";
 import {
   buildDoctorSheetModel,
-  MAX_DOCTOR_QUESTIONS,
-  normalizeDoctorQuestions,
+  createDoctorQuestionsController,
   renderDoctorSheetHTML,
-  sanitizeQuestionText,
 } from "./doctor-sheet.js";
 import {
   buildShareSummaryText,
@@ -70,13 +68,17 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
   let activePatientId = null;
   let activeSubView = "summary"; // "summary" | "doctor"
   let lastSummary = null;
-  let doctorQuestions = [];
-  let questionsLoaded = false;
-  let editingQuestionIdx = -1;
-  let questionStatus = { text: "", error: false };
   let showAllTimeline = false;
   let effectiveLastVisitISO = null;
   let loadSeq = 0;
+  const questionsCtrl = createDoctorQuestionsController({
+    persist: (cleaned) =>
+      api("/api/auth/doctor-questions", {
+        method: "PUT",
+        body: { questions: cleaned },
+      }),
+    onChange: () => renderDoctorSheet(),
+  });
 
   container.innerHTML = buildSummaryShellHTML(idPrefix, readOnly);
 
@@ -198,6 +200,13 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
 
   // Wire Doctor sheet editable questions (own summary only)
   if (!readOnly && doctorSheetEl) {
+    doctorSheetEl.addEventListener("input", (e) => {
+      if (e.target.matches("[data-ds-q-new]")) {
+        questionsCtrl.setNewDraft(e.target.value);
+      } else if (e.target.matches("[data-ds-q-edit-input]")) {
+        questionsCtrl.setEditDraft(e.target.value);
+      }
+    });
     doctorSheetEl.addEventListener("click", (e) => {
       if (e.target.closest("[data-ds-q-add]")) {
         void addDoctorQuestion();
@@ -205,10 +214,10 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
       }
       const editBtn = e.target.closest("[data-ds-q-edit]");
       if (editBtn) {
-        editingQuestionIdx = Number(editBtn.dataset.dsQEdit);
-        questionStatus = { text: "", error: false };
-        renderDoctorSheet();
-        doctorSheetEl.querySelector(`[data-ds-q-edit-input="${editingQuestionIdx}"]`)?.focus();
+        const idx = Number(editBtn.dataset.dsQEdit);
+        if (questionsCtrl.startEdit(idx)) {
+          doctorSheetEl.querySelector(`[data-ds-q-edit-input="${idx}"]`)?.focus();
+        }
         return;
       }
       const saveBtn = e.target.closest("[data-ds-q-save]");
@@ -217,8 +226,7 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
         return;
       }
       if (e.target.closest("[data-ds-q-cancel]")) {
-        editingQuestionIdx = -1;
-        renderDoctorSheet();
+        questionsCtrl.cancelEdit();
         return;
       }
       const remBtn = e.target.closest("[data-ds-q-remove]");
@@ -235,96 +243,56 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
         void saveEditedDoctorQuestion(Number(e.target.dataset.dsQEditInput));
       } else if (e.key === "Escape" && e.target.matches("[data-ds-q-edit-input]")) {
         e.preventDefault();
-        editingQuestionIdx = -1;
-        renderDoctorSheet();
+        questionsCtrl.cancelEdit();
       }
     });
   }
 
   function renderDoctorSheet() {
     if (!doctorSheetEl || !lastSummary) return;
-    const model = buildDoctorSheetModel(lastSummary, doctorQuestions, { labelForTag });
+    const qs = questionsCtrl.state;
+    const model = buildDoctorSheetModel(lastSummary, qs.questions, { labelForTag });
     doctorSheetEl.innerHTML = renderDoctorSheetHTML(model, {
       readOnly,
-      editingIndex: editingQuestionIdx,
-      statusText: questionStatus.text,
-      statusError: questionStatus.error,
+      editingIndex: qs.editingIndex,
+      newDraft: qs.newDraft,
+      editDraft: qs.editDraft,
+      saving: qs.saving,
+      statusText: qs.statusText,
+      statusError: qs.statusError,
       idPrefix,
     });
   }
 
   async function loadDoctorQuestions() {
     if (readOnly) {
-      doctorQuestions = [];
-      questionsLoaded = true;
+      questionsCtrl.setQuestions(lastSummary?.doctor_questions || [], { loaded: true });
       return;
     }
     try {
       const data = await api("/api/auth/doctor-questions");
-      doctorQuestions = normalizeDoctorQuestions(data?.questions || []);
-      questionsLoaded = true;
+      questionsCtrl.setQuestions(data?.questions || [], { loaded: true });
     } catch {
       /* keep existing local copy if fetch fails */
     }
   }
 
-  async function persistDoctorQuestions(nextList, successMsg) {
-    const cleaned = normalizeDoctorQuestions(nextList);
-    questionStatus = { text: "Saving…", error: false };
-    renderDoctorSheet();
-    try {
-      const res = await api("/api/auth/doctor-questions", {
-        method: "PUT",
-        body: { questions: cleaned },
-      });
-      doctorQuestions = normalizeDoctorQuestions(res?.questions || cleaned);
-      editingQuestionIdx = -1;
-      questionStatus = { text: successMsg, error: false };
-      renderDoctorSheet();
-    } catch (err) {
-      questionStatus = { text: err?.message || "Could not save questions", error: true };
-      renderDoctorSheet();
-    }
-  }
-
   async function addDoctorQuestion() {
     const input = doctorSheetEl?.querySelector("[data-ds-q-new]");
-    const text = sanitizeQuestionText(input?.value || "");
-    if (!text) {
-      questionStatus = { text: "Type a question first.", error: true };
-      renderDoctorSheet();
-      doctorSheetEl?.querySelector("[data-ds-q-new]")?.focus();
-      return;
-    }
-    if (doctorQuestions.length >= MAX_DOCTOR_QUESTIONS) {
-      questionStatus = {
-        text: `You can save up to ${MAX_DOCTOR_QUESTIONS} questions.`,
-        error: true,
-      };
-      renderDoctorSheet();
-      return;
-    }
-    await persistDoctorQuestions([...doctorQuestions, text], "Question added");
+    await questionsCtrl.addQuestion(input?.value);
     doctorSheetEl?.querySelector("[data-ds-q-new]")?.focus();
   }
 
   async function saveEditedDoctorQuestion(idx) {
-    if (!Number.isInteger(idx) || idx < 0 || idx >= doctorQuestions.length) return;
     const input = doctorSheetEl?.querySelector(`[data-ds-q-edit-input="${idx}"]`);
-    const text = sanitizeQuestionText(input?.value || "");
-    if (!text) {
-      await removeDoctorQuestion(idx);
-      return;
+    const saved = await questionsCtrl.saveEditedQuestion(idx, input?.value);
+    if (!saved) {
+      doctorSheetEl?.querySelector(`[data-ds-q-edit-input="${idx}"]`)?.focus();
     }
-    const next = [...doctorQuestions];
-    next[idx] = text;
-    await persistDoctorQuestions(next, "Question updated");
   }
 
   async function removeDoctorQuestion(idx) {
-    if (!Number.isInteger(idx) || idx < 0 || idx >= doctorQuestions.length) return;
-    const next = doctorQuestions.filter((_, i) => i !== idx);
-    await persistDoctorQuestions(next, "Question removed");
+    await questionsCtrl.removeQuestion(idx);
   }
 
   // Wire condition focus chips
@@ -524,9 +492,24 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
         errorEl.hidden = true;
         errorEl.textContent = "";
       }
-      if (!questionsLoaded) {
-        await loadDoctorQuestions();
-        if (seq !== loadSeq) return;
+      if (readOnly) {
+        questionsCtrl.setQuestions(
+          Array.isArray(data.doctor_questions) ? data.doctor_questions : [],
+          { loaded: true }
+        );
+      } else if (!questionsCtrl.state.loaded) {
+        if (Array.isArray(data.doctor_questions)) {
+          questionsCtrl.setQuestions(data.doctor_questions, { loaded: true });
+        } else {
+          await loadDoctorQuestions();
+          if (seq !== loadSeq) return;
+        }
+      } else if (
+        Array.isArray(data.doctor_questions) &&
+        !questionsCtrl.state.saving &&
+        questionsCtrl.state.editingIndex === -1
+      ) {
+        questionsCtrl.setQuestions(data.doctor_questions, { loaded: true });
       }
       const isDoc = activeSubView === "doctor";
       if (bodyEl) bodyEl.hidden = isDoc;
@@ -788,6 +771,7 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
       activePreset = "90";
       activePackFilter = "all";
       showAllTimeline = false;
+      questionsCtrl.reset();
       if (sinceInput) sinceInput.value = "";
       if (datesToggleBtn) datesToggleBtn.setAttribute("aria-expanded", "false");
       if (datesPanelEl) datesPanelEl.hidden = true;
@@ -802,10 +786,7 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
 
   function reset() {
     lastSummary = null;
-    doctorQuestions = [];
-    questionsLoaded = false;
-    editingQuestionIdx = -1;
-    questionStatus = { text: "", error: false };
+    questionsCtrl.reset();
     setSubView("summary");
   }
 

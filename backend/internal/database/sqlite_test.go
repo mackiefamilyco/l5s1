@@ -12,6 +12,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/l5s1/health-registry/internal/database"
 	"github.com/l5s1/health-registry/internal/models"
+	"github.com/l5s1/health-registry/internal/version"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -127,7 +128,7 @@ func TestMigrationsIdempotentBackupAndRoleRestore(t *testing.T) {
 	require.Equal(t, models.RolePartner, role("pat"))  // no evidence: untouched
 	require.Equal(t, models.RoleAdmin, role("adm"))    // admin untouched
 
-	baks, _ := filepath.Glob(path + ".pre-beta36-*.bak")
+	baks, _ := filepath.Glob(path + ".pre-migrate-*.bak")
 	require.Len(t, baks, 1)
 	st, err := os.Stat(baks[0])
 	require.NoError(t, err)
@@ -152,7 +153,7 @@ func TestMigrationsIdempotentBackupAndRoleRestore(t *testing.T) {
 		sqlDB, _ = db.DB()
 		require.NoError(t, sqlDB.Close())
 	}
-	baks, _ = filepath.Glob(path + ".pre-beta36-*.bak")
+	baks, _ = filepath.Glob(path + ".pre-migrate-*.bak")
 	require.Len(t, baks, 1, "no new backup once migrated")
 }
 
@@ -162,8 +163,58 @@ func TestFreshDBNoBackup(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB, _ := db.DB()
 	_ = sqlDB.Close()
-	baks, _ := filepath.Glob(p + ".pre-beta36-*.bak")
+	baks, _ := filepath.Glob(p + ".pre-migrate-*.bak")
 	require.Empty(t, baks)
+}
+
+func TestSanitizeBackupVersion(t *testing.T) {
+	cases := map[string]string{
+		"0.0.1-beta.38":          "0.0.1-beta.38",
+		"0.0.1-beta.39+abc1234":  "0.0.1-beta.39-abc1234",
+		"  v0.0.1 beta/39  ":     "v0.0.1-beta-39",
+		"../etc/passwd":          "etc-passwd",
+		"..\\win\\path":          "win-path",
+		"a..b...c":               "a.b.c",
+		"":                       "unknown",
+		"   ":                    "unknown",
+		"...":                    "unknown",
+		"///":                    "unknown",
+		"0.0.1_rc.1":             "0.0.1_rc.1",
+	}
+	for in, want := range cases {
+		require.Equal(t, want, database.SanitizeBackupVersion(in), "input=%q", in)
+	}
+}
+
+func TestPreMigrationBackupUsesRunningVersionAndKeepsExistingBackups(t *testing.T) {
+	oldVer := version.Version
+	t.Cleanup(func() { version.Version = oldVer })
+	version.Version = "0.0.1-beta.39+bad/chars"
+
+	path := legacyDB(t, false)
+	// Simulate an existing pre-beta36 backup from an earlier release; it must stay untouched.
+	legacyBak := path + ".pre-beta36-20261215T000000Z.bak"
+	require.NoError(t, os.WriteFile(legacyBak, []byte("older-backup"), 0o600))
+
+	db, err := database.Connect("file:" + path + "?mode=rwc")
+	require.NoError(t, err)
+	sqlDB, _ := db.DB()
+	require.NoError(t, sqlDB.Close())
+
+	// New backup uses sanitized running version
+	wantPattern := path + ".pre-migrate-0.0.1-beta.39-bad-chars-*.bak"
+	baks, err := filepath.Glob(wantPattern)
+	require.NoError(t, err)
+	require.Len(t, baks, 1)
+	require.Equal(t, filepath.Dir(path), filepath.Dir(baks[0]))
+
+	// No new pre-beta36 backups were created, and the pre-existing one is untouched
+	gotLegacy, err := os.ReadFile(legacyBak)
+	require.NoError(t, err)
+	require.Equal(t, []byte("older-backup"), gotLegacy)
+	oldBaks, err := filepath.Glob(path + ".pre-beta36-*.bak")
+	require.NoError(t, err)
+	require.Len(t, oldBaks, 1)
 }
 
 func TestBackupIntoRefusesOverwriteAndIsValid(t *testing.T) {

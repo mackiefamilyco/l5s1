@@ -51,7 +51,7 @@ func TestQuickWinsMigrationsBackupAndIdempotence(t *testing.T) {
 	require.NoError(t, err)
 
 	// Pre-migration backup exists (0600) and predates both new columns
-	baks, err := filepath.Glob(path + ".pre-beta36-*.bak")
+	baks, err := filepath.Glob(path + ".pre-migrate-*.bak")
 	require.NoError(t, err)
 	require.Len(t, baks, 1)
 	st, err := os.Stat(baks[0])
@@ -108,7 +108,7 @@ func TestQuickWinsMigrationsBackupAndIdempotence(t *testing.T) {
 		require.NoError(t, s2.Close())
 	}
 
-	baks2, err := filepath.Glob(path + ".pre-beta36-*.bak")
+	baks2, err := filepath.Glob(path + ".pre-migrate-*.bak")
 	require.NoError(t, err)
 	require.Len(t, baks2, 1, "no new backup once migrated")
 }
@@ -127,7 +127,7 @@ func TestFreshDBHasQuickWinsColumnsWithoutBackup(t *testing.T) {
 	sqlDB, _ := db.DB()
 	require.NoError(t, sqlDB.Close())
 
-	baks, err := filepath.Glob(p + ".pre-beta36-*.bak")
+	baks, err := filepath.Glob(p + ".pre-migrate-*.bak")
 	require.NoError(t, err)
 	require.Empty(t, baks)
 }

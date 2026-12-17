@@ -69,6 +69,7 @@ The server logs a warning on every start while an admin account has no passkey.
   - signed in as admin, download `https://<host>/api/admin/backup` (`l5s1-backup-<UTC date>.db`), or
   - or stop the stack (`docker compose down`) and copy the **entire** `./data` directory (db + `-wal` + `-shm`).
 - `make db-check DB=/path/to/copy.db` (read-only) reports orphan rows; run it against a **copy** of the live DB.
+- Before pending one-time migrations run on an existing database, the server writes an automatic snapshot next to it named `l5s1.db.pre-migrate-<version>-<timestamp>.bak` (mode `0600`; existing backups are never deleted).
 
 ## Trusted proxies
 

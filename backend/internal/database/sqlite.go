@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
+	"github.com/l5s1/health-registry/internal/version"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -145,10 +146,43 @@ func BackupInto(db *gorm.DB, dest string) error {
 	return os.Chmod(dest, 0o600)
 }
 
+// SanitizeBackupVersion turns a running version string into a safe single
+// filename segment for pre-migration backups (ASCII letters, digits, dots,
+// underscores, and hyphens; no path separators or ".." sequences; never empty).
+func SanitizeBackupVersion(raw string) string {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.TrimSpace(raw) {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '.' || r == '_':
+			b.WriteRune(r)
+			prevDash = false
+		default:
+			if !prevDash {
+				b.WriteByte('-')
+				prevDash = true
+			}
+		}
+	}
+	s := b.String()
+	for strings.Contains(s, "..") {
+		s = strings.ReplaceAll(s, "..", ".")
+	}
+	s = strings.Trim(s, ".-_")
+	if len(s) > 64 {
+		s = strings.TrimRight(s[:64], ".-_")
+	}
+	if s == "" {
+		return "unknown"
+	}
+	return s
+}
+
 // backupBeforeMigrations snapshots an existing database next to the original
-// (l5s1.db.pre-beta36-<timestamp>.bak) before the first run of this release's
-// one-time migrations. Fresh databases and already-migrated ones are skipped.
-// Old backups are never deleted.
+// (l5s1.db.pre-migrate-<version>-<timestamp>.bak) before the first run of this
+// release's one-time migrations. Fresh databases and already-migrated ones are
+// skipped. Old backups are never deleted.
 func backupBeforeMigrations(db *gorm.DB, path string) error {
 	pending, err := migrationsPending(db)
 	if err != nil {
@@ -161,7 +195,8 @@ func backupBeforeMigrations(db *gorm.DB, path string) error {
 		return nil
 	}
 	now := time.Now().UTC()
-	base := fmt.Sprintf("%s.pre-beta36-%s", path, now.Format("20060102T150405Z"))
+	ver := SanitizeBackupVersion(version.Version)
+	base := fmt.Sprintf("%s.pre-migrate-%s-%s", path, ver, now.Format("20060102T150405Z"))
 	dest := base + ".bak"
 	if _, err := os.Stat(dest); err == nil {
 		dest = fmt.Sprintf("%s-%d.bak", base, now.Nanosecond())

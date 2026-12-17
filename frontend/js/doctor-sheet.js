@@ -71,10 +71,167 @@ export function pickTopTags(tagCounts, limit = MAX_TOP_TAGS) {
 }
 
 /**
+ * DOM-free state controller for the Doctor sheet "Questions to ask" editor.
+ * Preserves unsaved add/edit draft text when persistence fails so the user can
+ * retry without retyping, and records the error message for display.
+ *
+ * @param {{ persist: (questions: string[]) => Promise<string[] | { questions?: string[] }>, onChange?: () => void }} opts
+ */
+export function createDoctorQuestionsController({ persist, onChange = () => {} }) {
+  const state = {
+    questions: [],
+    loaded: false,
+    editingIndex: -1,
+    newDraft: "",
+    editDraft: null,
+    saving: false,
+    statusText: "",
+    statusError: false,
+  };
+
+  function setQuestions(list, { loaded = true } = {}) {
+    state.questions = normalizeDoctorQuestions(list || []);
+    if (loaded) state.loaded = true;
+    if (state.editingIndex >= state.questions.length) {
+      state.editingIndex = -1;
+      state.editDraft = null;
+    }
+  }
+
+  function setNewDraft(raw) {
+    state.newDraft = String(raw ?? "");
+  }
+
+  function setEditDraft(raw) {
+    state.editDraft = String(raw ?? "");
+  }
+
+  function startEdit(idx) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= state.questions.length) return false;
+    state.editingIndex = idx;
+    state.editDraft = state.questions[idx];
+    state.statusText = "";
+    state.statusError = false;
+    onChange();
+    return true;
+  }
+
+  function cancelEdit() {
+    state.editingIndex = -1;
+    state.editDraft = null;
+    onChange();
+  }
+
+  function reset() {
+    state.questions = [];
+    state.loaded = false;
+    state.editingIndex = -1;
+    state.newDraft = "";
+    state.editDraft = null;
+    state.saving = false;
+    state.statusText = "";
+    state.statusError = false;
+  }
+
+  async function saveList(nextList, successMsg, { clearNewDraft = false, clearEdit = false } = {}) {
+    if (state.saving) return false;
+    const cleaned = normalizeDoctorQuestions(nextList);
+    state.saving = true;
+    state.statusText = "Saving…";
+    state.statusError = false;
+    onChange();
+    try {
+      const res = await persist(cleaned);
+      const savedList = Array.isArray(res) ? res : res?.questions;
+      state.questions = normalizeDoctorQuestions(savedList ?? cleaned);
+      if (clearNewDraft) {
+        state.newDraft = "";
+      }
+      if (clearEdit || state.editingIndex >= state.questions.length) {
+        state.editingIndex = -1;
+        state.editDraft = null;
+      }
+      state.statusText = successMsg;
+      state.statusError = false;
+      return true;
+    } catch (err) {
+      const msg =
+        err && typeof err.message === "string" && err.message.trim()
+          ? err.message.trim()
+          : "Could not save questions";
+      state.statusText = msg;
+      state.statusError = true;
+      return false;
+    } finally {
+      state.saving = false;
+      onChange();
+    }
+  }
+
+  async function addQuestion(rawText) {
+    const raw = rawText !== undefined ? String(rawText ?? "") : state.newDraft;
+    state.newDraft = raw;
+    const text = sanitizeQuestionText(raw);
+    if (!text) {
+      state.statusText = "Type a question first.";
+      state.statusError = true;
+      onChange();
+      return false;
+    }
+    if (state.questions.length >= MAX_DOCTOR_QUESTIONS) {
+      state.statusText = `You can save up to ${MAX_DOCTOR_QUESTIONS} questions.`;
+      state.statusError = true;
+      onChange();
+      return false;
+    }
+    return saveList([...state.questions, text], "Question added", { clearNewDraft: true });
+  }
+
+  async function saveEditedQuestion(idx, rawText) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= state.questions.length) return false;
+    const raw =
+      rawText !== undefined
+        ? String(rawText ?? "")
+        : state.editDraft != null
+          ? state.editDraft
+          : state.questions[idx];
+    state.editingIndex = idx;
+    state.editDraft = raw;
+    const text = sanitizeQuestionText(raw);
+    if (!text) {
+      return removeQuestion(idx, { fromEdit: true });
+    }
+    const next = [...state.questions];
+    next[idx] = text;
+    return saveList(next, "Question updated", { clearEdit: true });
+  }
+
+  async function removeQuestion(idx, { fromEdit = false } = {}) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= state.questions.length) return false;
+    const next = state.questions.filter((_, i) => i !== idx);
+    const clearEdit = fromEdit || state.editingIndex === idx || state.editingIndex > idx;
+    return saveList(next, "Question removed", { clearEdit });
+  }
+
+  return {
+    state,
+    setQuestions,
+    setNewDraft,
+    setEditDraft,
+    startEdit,
+    cancelEdit,
+    reset,
+    addQuestion,
+    saveEditedQuestion,
+    removeQuestion,
+  };
+}
+
+/**
  * Build a compact one-page Doctor sheet view model from `/api/logs/summary`
  * and the user's saved questions list.
  */
-export function buildDoctorSheetModel(summary, questions = [], opts = {}) {
+export function buildDoctorSheetModel(summary, questions, opts = {}) {
   const labelForTag = opts.labelForTag || ((k) => k);
   const locale = opts.locale;
   const formatLocalDate = (iso) => {
@@ -109,6 +266,8 @@ export function buildDoctorSheetModel(summary, questions = [], opts = {}) {
     notes: String(o.short_notes || "").trim(),
   }));
 
+  const rawQuestions = questions !== undefined ? questions : data.doctor_questions;
+
   return {
     patientName: String(data.patient_name || "Patient"),
     dateRange: `${sinceText} – ${untilText}`,
@@ -122,7 +281,7 @@ export function buildDoctorSheetModel(summary, questions = [], opts = {}) {
     topTags,
     partnerNotes,
     partnerNotesExtra: Math.max(0, allObs.length - partnerNotes.length),
-    questions: normalizeDoctorQuestions(questions),
+    questions: normalizeDoctorQuestions(rawQuestions),
   };
 }
 
@@ -133,9 +292,13 @@ export function buildDoctorSheetModel(summary, questions = [], opts = {}) {
 export function renderDoctorSheetHTML(model, opts = {}) {
   const readOnly = Boolean(opts.readOnly);
   const editingIndex = Number.isInteger(opts.editingIndex) ? opts.editingIndex : -1;
+  const newDraft = opts.newDraft != null ? String(opts.newDraft) : "";
+  const editDraft = opts.editDraft != null ? String(opts.editDraft) : null;
+  const saving = Boolean(opts.saving);
   const statusText = String(opts.statusText || "");
   const statusError = Boolean(opts.statusError);
   const idPrefix = escapeAttr(opts.idPrefix || "clin");
+  const disabledAttr = saving ? " disabled" : "";
 
   const worstDaysHTML = model.worstDays.length
     ? `<ul class="ds-list">${model.worstDays
@@ -185,20 +348,21 @@ export function renderDoctorSheetHTML(model, opts = {}) {
           .map((q, idx) => {
             if (idx === editingIndex) {
               const editInputId = `${idPrefix}-ds-q-edit-${idx}`;
+              const editVal = editDraft != null ? editDraft : q;
               return `<li class="ds-q-row ds-q-row--editing" data-q-index="${idx}">
                 <label class="sr-only" for="${editInputId}">Edit question ${idx + 1}</label>
-                <input id="${editInputId}" type="text" class="ds-q-edit-input" maxlength="${MAX_DOCTOR_QUESTION_LEN}" value="${escapeAttr(q)}" data-ds-q-edit-input="${idx}" />
+                <input id="${editInputId}" type="text" class="ds-q-edit-input" maxlength="${MAX_DOCTOR_QUESTION_LEN}" value="${escapeAttr(editVal)}" data-ds-q-edit-input="${idx}" />
                 <div class="ds-q-actions">
-                  <button type="button" class="primary ds-q-btn" data-ds-q-save="${idx}">Save</button>
-                  <button type="button" class="ghost ds-q-btn" data-ds-q-cancel="${idx}">Cancel</button>
+                  <button type="button" class="primary ds-q-btn" data-ds-q-save="${idx}"${disabledAttr}>Save</button>
+                  <button type="button" class="ghost ds-q-btn" data-ds-q-cancel="${idx}"${disabledAttr}>Cancel</button>
                 </div>
               </li>`;
             }
             return `<li class="ds-q-row" data-q-index="${idx}">
               <span class="ds-q-text">${escapeHtml(q)}</span>
               <div class="ds-q-actions">
-                <button type="button" class="ghost ds-q-btn" data-ds-q-edit="${idx}" aria-label="Edit question ${idx + 1}">Edit</button>
-                <button type="button" class="ghost ds-q-btn ds-q-btn--danger" data-ds-q-remove="${idx}" aria-label="Remove question ${idx + 1}">Remove</button>
+                <button type="button" class="ghost ds-q-btn" data-ds-q-edit="${idx}" aria-label="Edit question ${idx + 1}"${disabledAttr}>Edit</button>
+                <button type="button" class="ghost ds-q-btn ds-q-btn--danger" data-ds-q-remove="${idx}" aria-label="Remove question ${idx + 1}"${disabledAttr}>Remove</button>
               </div>
             </li>`;
           })
@@ -212,9 +376,9 @@ export function renderDoctorSheetHTML(model, opts = {}) {
         <div class="ds-q-add-row">
           <label class="ds-q-add-label" for="${addInputId}">
             <span>Add a question</span>
-            <input id="${addInputId}" type="text" class="ds-q-input" maxlength="${MAX_DOCTOR_QUESTION_LEN}" placeholder="e.g. Should I adjust physical therapy?" data-ds-q-new />
+            <input id="${addInputId}" type="text" class="ds-q-input" maxlength="${MAX_DOCTOR_QUESTION_LEN}" placeholder="e.g. Should I adjust physical therapy?" value="${escapeAttr(newDraft)}" data-ds-q-new />
           </label>
-          <button type="button" class="secondary ds-q-add-btn" data-ds-q-add>Add</button>
+          <button type="button" class="secondary ds-q-add-btn" data-ds-q-add${disabledAttr}>Add</button>
         </div>
         <p class="status${statusError ? " error" : ""}" role="status" aria-live="polite" data-ds-q-status>${escapeHtml(statusText)}</p>
       </div>`;
@@ -222,6 +386,8 @@ export function renderDoctorSheetHTML(model, opts = {}) {
     questionsEditorHTML = `<ol class="ds-questions-readonly no-print">${model.questions
       .map((q) => `<li>${escapeHtml(q)}</li>`)
       .join("")}</ol>`;
+  } else {
+    questionsEditorHTML = `<p class="muted ds-empty no-print">No questions added yet.</p>`;
   }
 
   return `

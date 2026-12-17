@@ -48,7 +48,7 @@ func TestLastVisitByPackMigrationBackupAndIdempotence(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify .bak created with 0600 and holds PRE-migration schema (no last_visit_by_pack) & data
-	baks, err := filepath.Glob(path + ".pre-beta36-*.bak")
+	baks, err := filepath.Glob(path + ".pre-migrate-*.bak")
 	require.NoError(t, err)
 	require.Len(t, baks, 1)
 	st, err := os.Stat(baks[0])
@@ -93,7 +93,7 @@ func TestLastVisitByPackMigrationBackupAndIdempotence(t *testing.T) {
 		s2, _ := db2.DB()
 		require.NoError(t, s2.Close())
 	}
-	baks, err = filepath.Glob(path + ".pre-beta36-*.bak")
+	baks, err = filepath.Glob(path + ".pre-migrate-*.bak")
 	require.NoError(t, err)
 	require.Len(t, baks, 1, "no new backup once migrated")
 }
@@ -109,6 +109,6 @@ func TestFreshDBHasLastVisitByPackWithoutBackup(t *testing.T) {
 	sqlDB, _ := db.DB()
 	require.NoError(t, sqlDB.Close())
 
-	baks, _ := filepath.Glob(p + ".pre-beta36-*.bak")
+	baks, _ := filepath.Glob(p + ".pre-migrate-*.bak")
 	require.Empty(t, baks)
 }
