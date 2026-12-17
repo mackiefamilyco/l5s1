@@ -79,7 +79,7 @@ func TestCombinedMigrationsFromBeta35AndBeta36Fixtures(t *testing.T) {
 			db, err := database.Connect(dsn)
 			require.NoError(t, err)
 
-			baks, err := filepath.Glob(path + ".pre-beta36-*.bak")
+			baks, err := filepath.Glob(path + ".pre-migrate-*.bak")
 			require.NoError(t, err)
 			require.Len(t, baks, 1, "exactly one pre-migration backup on first boot")
 			st, err := os.Stat(baks[0])
@@ -180,7 +180,7 @@ func TestCombinedMigrationsFromBeta35AndBeta36Fixtures(t *testing.T) {
 			s2, _ := db2.DB()
 			require.NoError(t, s2.Close())
 
-			baks2, err := filepath.Glob(path + ".pre-beta36-*.bak")
+			baks2, err := filepath.Glob(path + ".pre-migrate-*.bak")
 			require.NoError(t, err)
 			require.Len(t, baks2, 1, "second boot must not create a new backup")
 			st2, err := os.Stat(baks2[0])

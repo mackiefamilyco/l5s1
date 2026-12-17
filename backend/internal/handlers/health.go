@@ -421,7 +421,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	}
 
 	var subject models.User
-	_ = h.DB.Select("id", "username", "display_name", "enabled_packs", "last_visit_at", "last_visit_by_pack").
+	_ = h.DB.Select("id", "username", "display_name", "enabled_packs", "last_visit_at", "last_visit_by_pack", "doctor_questions").
 		First(&subject, "id = ?", subjectID)
 
 	lastVisitByPack := models.ParseLastVisitByPack(subject.LastVisitByPack)
@@ -554,6 +554,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		"entries_per_week":        0,
 		"observations":            obsOut,
 		"observation_count":       len(obsOut),
+		"doctor_questions":        models.ParseDoctorQuestions(subject.DoctorQuestions),
 	}
 
 	if len(logs) == 0 {
