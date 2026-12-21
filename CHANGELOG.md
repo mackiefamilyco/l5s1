@@ -6,6 +6,23 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 
 > Image pull commands in entries up to `v0.0.1-beta.35` used the pre-move owner path, shown here as `<previous-owner>`.
 
+## [Unreleased]
+
+### Added
+- **Six CSP-safe inline SVG graphs for Visit summary and Doctor sheet (`frontend/js/summary-graphs.js`, `frontend/js/summary-chart.js`, `frontend/js/doctor-sheet.js`, `frontend/js/clinician.js`, `frontend/css/app.css`, `frontend/css/polish.css`):**
+  1. **Doctor sheet compact pain sparkline & severity-mix strip:** two print-first SVGs between `.ds-metrics` and `.ds-two-col` (on both patient and partner read-only Doctor sheets; hidden when `pain_count == 0`): daily avg sparkline (`viewBox="0 0 540 74"`) with 1–3 / 4–6 / 7–10 bands, dashed 4/7 threshold lines, min–max whiskers, highlighted worst-day peak label, and care partner note diamond markers, plus a 100% stacked severity-mix strip (`viewBox="0 0 540 22"`) using color and SVG `<pattern>` hatching (solid / diagonal / crosshatch) with explicit counts and percentages, capped under `~85pt` in `@media print` to preserve the one-page print budget.
+  2. **Pain by tag lollipop chart:** horizontal diverging dumbbell SVG under Visit summary → **Tags in period** comparing average pain on entries with vs. without each qualifying tag (`pain_count >= 3` and `without_pain_count >= 3`, top 10, dashed overall average reference line, association-only caption, and toggleable table showing all tags including low-sample entries).
+  3. **Time-of-day & day-of-week timing patterns:** new **Timing patterns** section after Pain distribution (hidden when `pain_count < 5`), computed client-side in browser-local time across 4 time-of-day blocks (Morning/Afternoon/Evening/Night) and Mon–Sun bars with min–max whiskers, `n=` labels, dimmed `n < 3` buckets, weekday vs. weekend comparison (when both have `n >= 3`), and 4-row / 7-row toggleable tables.
+  4. **Daily severity calendar grid & flare-streak summary:** WAI-ARIA **Trend line | Calendar** switcher in Pain over time (and standalone Daily activity calendar for pain-0 check-in users) showing full-period Good / Moderate / Flare / Longest flare streak / Check-in counts and a 7-row (Mon–Sun) × up to 16-week peak-pain calendar grid with distinct non-color encodings (diagonal hatch + thick border on flares, hollow ring on check-ins, dotted outline labeled "Not logged" on empty days).
+  5. **This period vs. prior period comparison:** compact horizontal 1–10 range/bullet strip directly below Overview stats (hidden when prior period `pain_count < 3`) with three arrow-and-text delta chips (avg pain, severe 7–10 share, pain reading counts), toggleable table, and an optional compact one-line delta annotation on the Doctor sheet Average pain metric.
+  6. **Weekly (or daily for 7d) symptom / tag frequency mini-bars:** small-multiple SVG grid for top 6 tags across all check-ins (including pain 0), collapsible under **Tags in period** and expanded prominently when `pain_count == 0` (hidden when fewer than 2 active periods or fewer than 3 tagged entries).
+- **Additive `GET /api/logs/summary` fields (`backend/internal/handlers/health.go`):**
+  - `tag_pain_stats`: per-tag with-vs-without pain aggregates (`key`, `count`, `pain_count`, `avg_pain`, `without_pain_count`, `avg_pain_without`, `delta`), deduplicating repeated tags within one entry, respecting the pack filter, and excluding `pain_level = 0` from pain averages (computed in-memory with zero extra queries).
+  - `previous_period`: equal-length immediately preceding window `[since - span, since)` aggregates (`since`, `until`, `count`, `pain_count`, `avg_pain`, `min_pain`, `max_pain`, `severe_count`, `entries_per_week`) under the same pack filter (`is_observation = false`); omitted/`null` when no prior window is defined.
+- **PWA cache hygiene (`frontend/sw.js`):** added `/js/summary-graphs.js` to `PRECACHE`.
+- **Tests:** added Go tests in `backend/tests/visit_summary_test.go` (`TestSummaryTagPainStatsDedupPainZeroAndPackFilter`, `TestSummaryPreviousPeriodRangesPackAndBoundaries`), new JS unit test suite `frontend/tests/summary-graphs.test.js` covering all six renderers/helpers and CSP/a11y checks, and expanded `frontend/tests/doctor-sheet.test.js`.
+- No database schema changes, migrations, or version bump.
+
 ## [0.0.1-beta.40] — 2026-12-20
 
 ### Added
