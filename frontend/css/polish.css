@@ -316,6 +316,58 @@ textarea::placeholder {
 :root[data-theme="dark"] .chart-avg-dot--none { fill: #2dd4bf; }
 :root[data-theme="dark"] .chart-data-table td { color: var(--text); }
 
+/* Dark theme: 6 Visit summary & Doctor sheet graphs */
+:root[data-theme="dark"] .compare-chip--better {
+  background: var(--success-soft);
+  border-color: #1d6b56;
+}
+:root[data-theme="dark"] .compare-chip--worse {
+  background: var(--danger-soft);
+  border-color: #7a2932;
+}
+:root[data-theme="dark"] .compare-span--prior { stroke: #557285; }
+:root[data-theme="dark"] .compare-span--current { stroke: #2dd4bf; }
+:root[data-theme="dark"] .compare-tick--current { stroke: #5eead4; }
+:root[data-theme="dark"] .compare-dot { stroke: var(--surface-soft); }
+:root[data-theme="dark"] .lollipop-delta--up { stroke: #f87171; }
+:root[data-theme="dark"] .lollipop-delta--down { stroke: #34d399; }
+:root[data-theme="dark"] .lollipop-without { fill: var(--surface-soft); stroke: #9db3c1; }
+:root[data-theme="dark"] .lollipop-with { stroke: var(--surface-soft); }
+:root[data-theme="dark"] .timing-bar--low { fill: #34d399; }
+:root[data-theme="dark"] .timing-bar--mid { fill: #fbbf24; }
+:root[data-theme="dark"] .timing-bar--high { fill: #f87171; }
+:root[data-theme="dark"] .timing-whisker,
+:root[data-theme="dark"] .timing-whisker-cap { stroke: #c5d6e0; }
+:root[data-theme="dark"] .cal-cell--low { fill: #059669; stroke: #34d399; }
+:root[data-theme="dark"] .cal-cell--mid { fill: #d97706; stroke: #fbbf24; }
+:root[data-theme="dark"] .cal-cell-mid-dot { fill: #fef3c7; }
+:root[data-theme="dark"] .cal-cell--high { fill: #dc2626; stroke: #fca5a5; }
+:root[data-theme="dark"] .cal-pat-line { stroke: #fee2e2; opacity: 0.72; }
+:root[data-theme="dark"] .cal-cell--checkin { fill: var(--surface); stroke: #2dd4bf; }
+:root[data-theme="dark"] .cal-cell-ring { stroke: #5eead4; }
+:root[data-theme="dark"] .cal-cell--empty { stroke: #4e6b7c; }
+:root[data-theme="dark"] .cal-swatch--low { background: #059669; border-color: #34d399; }
+:root[data-theme="dark"] .cal-swatch--mid { background: #d97706; border-color: #fbbf24; }
+:root[data-theme="dark"] .cal-swatch--high {
+  background: repeating-linear-gradient(-45deg, #dc2626, #dc2626 2px, #fca5a5 2px, #fca5a5 3.5px);
+  border-color: #fca5a5;
+}
+:root[data-theme="dark"] .tag-freq-bar { fill: #2dd4bf; }
+:root[data-theme="dark"] .ds-spark-thresh { stroke: #4e6b7c; }
+:root[data-theme="dark"] .ds-spark-axis { stroke: #4e6b7c; }
+:root[data-theme="dark"] .ds-spark-whisker { stroke: #7594a6; }
+:root[data-theme="dark"] .ds-spark-line { stroke: #2dd4bf; }
+:root[data-theme="dark"] .ds-spark-worst-ring { stroke: #f87171; }
+:root[data-theme="dark"] .ds-spark-worst-dot { fill: #f87171; stroke: var(--surface); }
+:root[data-theme="dark"] .ds-spark-peak-label { fill: #fca5a5; }
+:root[data-theme="dark"] .ds-obs-diamond { fill: #a78bfa; stroke: var(--surface); }
+:root[data-theme="dark"] .ds-mix-seg--mild { fill: #059669; }
+:root[data-theme="dark"] .ds-mix-seg--mod { fill: #d97706; }
+:root[data-theme="dark"] .ds-mix-seg--sev { fill: #dc2626; }
+:root[data-theme="dark"] .ds-pat-line { stroke: rgba(255, 255, 255, 0.55); }
+:root[data-theme="dark"] .ds-pat-line--strong { stroke: rgba(255, 255, 255, 0.72); }
+:root[data-theme="dark"] .ds-mix-frame { stroke: #4e6b7c; }
+
 :root[data-theme="dark"] .badge.obs-badge,
 :root[data-theme="dark"] .badge.role-partner {
   background: var(--lavender-soft);
@@ -632,6 +684,53 @@ button.primary {
   :root[data-theme="dark"] .chart-avg-dot--mid { fill: #b45309; }
   :root[data-theme="dark"] .chart-avg-dot--high { fill: #b91c1c; }
   :root[data-theme="dark"] .chart-data-table td { color: #111111; }
+
+  :root[data-theme="dark"] .period-compare-wrap,
+  :root[data-theme="dark"] .tag-pain-wrap,
+  :root[data-theme="dark"] .timing-patterns-wrap,
+  :root[data-theme="dark"] .cal-grid-wrap,
+  :root[data-theme="dark"] .tag-freq-wrap {
+    background: #f8fafb;
+    border-color: #cbd5e1;
+  }
+  :root[data-theme="dark"] .compare-chip--better { background: #d1fae5; border-color: #6ee7b7; }
+  :root[data-theme="dark"] .compare-chip--worse { background: #fee2e2; border-color: #fca5a5; }
+  :root[data-theme="dark"] .compare-span--prior { stroke: #94a3b8; }
+  :root[data-theme="dark"] .compare-span--current { stroke: #0d9488; }
+  :root[data-theme="dark"] .compare-tick--current { stroke: #115e59; }
+  :root[data-theme="dark"] .compare-dot { stroke: #ffffff; }
+  :root[data-theme="dark"] .lollipop-delta--up { stroke: #b91c1c; }
+  :root[data-theme="dark"] .lollipop-delta--down { stroke: #047857; }
+  :root[data-theme="dark"] .lollipop-without { fill: #ffffff; stroke: #475569; }
+  :root[data-theme="dark"] .lollipop-with { stroke: #ffffff; }
+  :root[data-theme="dark"] .timing-bar--low { fill: #047857; }
+  :root[data-theme="dark"] .timing-bar--mid { fill: #b45309; }
+  :root[data-theme="dark"] .timing-bar--high { fill: #b91c1c; }
+  :root[data-theme="dark"] .timing-whisker,
+  :root[data-theme="dark"] .timing-whisker-cap { stroke: #334155; }
+  :root[data-theme="dark"] .cal-cell--low { fill: #6ee7b7; stroke: #047857; }
+  :root[data-theme="dark"] .cal-cell--mid { fill: #fcd34d; stroke: #b45309; }
+  :root[data-theme="dark"] .cal-cell-mid-dot { fill: #78350f; }
+  :root[data-theme="dark"] .cal-cell--high { fill: #fca5a5; stroke: #7f1d1d; }
+  :root[data-theme="dark"] .cal-pat-line { stroke: #7f1d1d; opacity: 0.75; }
+  :root[data-theme="dark"] .cal-cell--checkin { fill: #ffffff; stroke: #0d9488; }
+  :root[data-theme="dark"] .cal-cell-ring { stroke: #115e59; }
+  :root[data-theme="dark"] .cal-cell--empty { stroke: #64748b; }
+  :root[data-theme="dark"] .tag-freq-bar { fill: #0d9488; }
+  :root[data-theme="dark"] .ds-spark-thresh { stroke: #94a3b8; }
+  :root[data-theme="dark"] .ds-spark-axis { stroke: #475569; }
+  :root[data-theme="dark"] .ds-spark-whisker { stroke: #475569; }
+  :root[data-theme="dark"] .ds-spark-line { stroke: #0f172a; }
+  :root[data-theme="dark"] .ds-spark-worst-ring { stroke: #991b1b; }
+  :root[data-theme="dark"] .ds-spark-worst-dot { fill: #991b1b; stroke: #ffffff; }
+  :root[data-theme="dark"] .ds-spark-peak-label { fill: #111111; }
+  :root[data-theme="dark"] .ds-obs-diamond { fill: #4c1d95; stroke: #ffffff; }
+  :root[data-theme="dark"] .ds-mix-seg--mild { fill: #a7f3d0; }
+  :root[data-theme="dark"] .ds-mix-seg--mod { fill: #fde68a; }
+  :root[data-theme="dark"] .ds-mix-seg--sev { fill: #fecaca; }
+  :root[data-theme="dark"] .ds-pat-line { stroke: #334155; }
+  :root[data-theme="dark"] .ds-pat-line--strong { stroke: #111111; }
+  :root[data-theme="dark"] .ds-mix-frame { stroke: #475569; }
 }
 
 /* ——— Discoverable sign-in + username fallback ——— */
@@ -1287,6 +1386,124 @@ label.checkbox input[type="checkbox"] {
   color: var(--text);
 }
 
+.ds-metric-delta {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* ——— Doctor sheet compact pain sparkline & severity-mix strip (Graph 1) ——— */
+.ds-charts {
+  margin-bottom: 0.85rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ds-sparkline-svg,
+.ds-mix-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.ds-mix-svg {
+  margin-top: 0.3rem;
+}
+
+.ds-spark-axis {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.ds-spark-axis-text {
+  fill: var(--muted);
+  font-size: 8.5px;
+  font-weight: 600;
+  font-family: var(--font);
+}
+
+.ds-spark-thresh {
+  stroke: var(--border-strong);
+  stroke-width: 0.9;
+  stroke-dasharray: 3 3;
+}
+
+.ds-spark-whisker {
+  stroke: var(--border-strong);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.ds-spark-line {
+  stroke: var(--primary);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ds-spark-dot {
+  stroke: var(--surface);
+  stroke-width: 0.9;
+}
+
+.ds-spark-worst-ring {
+  fill: none;
+  stroke: #dc2626;
+  stroke-width: 1.5;
+}
+
+.ds-spark-worst-dot {
+  fill: #dc2626;
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+
+.ds-spark-peak-label {
+  fill: #991b1b;
+  font-size: 9px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+
+.ds-obs-diamond {
+  fill: var(--lavender);
+  stroke: var(--surface);
+  stroke-width: 0.9;
+}
+
+.ds-mix-seg--mild { fill: #a7f3d0; }
+.ds-mix-seg--mod { fill: #fde68a; }
+.ds-mix-seg--sev { fill: #fecaca; }
+
+.ds-pat-line {
+  stroke: #475569;
+  stroke-width: 1.1;
+}
+
+.ds-pat-line--strong {
+  stroke: #1e293b;
+  stroke-width: 1.15;
+}
+
+.ds-mix-frame {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.ds-mix-text {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ds-mix-table {
+  margin-bottom: 0.5rem;
+}
+
 .ds-two-col {
   display: grid;
   grid-template-columns: 1fr;
@@ -1558,6 +1775,70 @@ label.checkbox input[type="checkbox"] {
   .ds-metric-value {
     font-size: 11pt;
     color: #111111;
+  }
+
+  .ds-metric-delta {
+    font-size: 8pt;
+    color: #334155 !important;
+  }
+
+  /* Compact print budget: sparkline + severity mix <= ~85pt total height */
+  .ds-charts {
+    margin-bottom: 0.45rem;
+    padding: 3pt 4pt;
+    background: #ffffff !important;
+    border: 0.75pt solid #cbd5e1;
+    break-inside: avoid;
+  }
+
+  .ds-sparkline-svg {
+    max-height: 54pt;
+    width: 100%;
+    height: auto;
+  }
+
+  .ds-mix-svg {
+    max-height: 15pt;
+    width: 100%;
+    height: auto;
+    margin-top: 2pt;
+  }
+
+  .ds-mix-text {
+    margin: 2pt 0 0;
+    font-size: 8pt;
+    line-height: 1.2;
+    color: #111111 !important;
+  }
+
+  .ds-spark-line {
+    stroke: #0f172a;
+    stroke-width: 1.75;
+  }
+
+  .ds-spark-thresh {
+    stroke: #64748b;
+  }
+
+  .ds-spark-worst-ring,
+  .ds-spark-worst-dot {
+    stroke: #111111;
+  }
+
+  .ds-spark-peak-label {
+    fill: #111111;
+  }
+
+  .ds-pat-line {
+    stroke: #334155;
+  }
+
+  .ds-pat-line--strong {
+    stroke: #111111;
+  }
+
+  .ds-mix-frame {
+    stroke: #334155;
   }
 
   .ds-two-col {

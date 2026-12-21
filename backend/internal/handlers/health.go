@@ -361,6 +361,33 @@ type DailyPainStat struct {
 	MaxPain   *int     `json:"max_pain"`
 }
 
+// TagPainStat summarizes pain on entries with vs. without a given tag.
+// Entries with pain_level == 0 are included in Count but excluded from pain
+// counts and averages; repeated tags within a single entry are deduplicated.
+type TagPainStat struct {
+	Key              string   `json:"key"`
+	Count            int      `json:"count"`
+	PainCount        int      `json:"pain_count"`
+	AvgPain          *float64 `json:"avg_pain"`
+	WithoutPainCount int      `json:"without_pain_count"`
+	AvgPainWithout   *float64 `json:"avg_pain_without"`
+	Delta            *float64 `json:"delta"`
+}
+
+// PreviousPeriodStat summarizes the immediately preceding equal-length window
+// [since - span, since) under the same pack filter (patient entries only).
+type PreviousPeriodStat struct {
+	Since          time.Time `json:"since"`
+	Until          time.Time `json:"until"`
+	Count          int       `json:"count"`
+	PainCount      int       `json:"pain_count"`
+	AvgPain        float64   `json:"avg_pain"`
+	MinPain        int       `json:"min_pain"`
+	MaxPain        int       `json:"max_pain"`
+	SevereCount    int       `json:"severe_count"`
+	EntriesPerWeek float64   `json:"entries_per_week"`
+}
+
 // Summary computes clinician-style aggregates since a date (default 90d).
 // GET /api/logs/summary?since=&since_last_visit=1&pack=&patient_id=
 // pack= filters to entries that include any tag from that condition pack (e.g. heart).
@@ -536,6 +563,8 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		groupEnabled = []string{packFilter}
 	}
 
+	previousPeriod := h.computePreviousPeriod(subjectID, since, until, packKeys)
+
 	base := gin.H{
 		"since":                   since,
 		"until":                   until,
@@ -555,6 +584,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		"observations":            obsOut,
 		"observation_count":       len(obsOut),
 		"doctor_questions":        models.ParseDoctorQuestions(subject.DoctorQuestions),
+		"previous_period":         previousPeriod,
 	}
 
 	if len(logs) == 0 {
@@ -565,6 +595,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 		base["max_pain"] = 0
 		base["tag_counts"] = map[string]int{}
 		base["tag_groups"] = []gin.H{}
+		base["tag_pain_stats"] = []TagPainStat{}
 		base["pain_histogram"] = emptyHist
 		base["trend"] = []gin.H{}
 		base["daily"] = []DailyPainStat{}
@@ -589,6 +620,13 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	dayBuckets := map[string]*dayBucket{}
 	var dayOrder []string
 
+	type tagPainAcc struct {
+		count     int
+		painCount int
+		painSum   int
+	}
+	tagAcc := map[string]*tagPainAcc{}
+
 	painSum, painCount, minP, maxP := 0, 0, 0, 0
 	tagCounts := map[string]int{}
 	hist := make([]int, 11)
@@ -602,7 +640,8 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 			dayOrder = append(dayOrder, dayKey)
 		}
 		b.count++
-		if l.PainLevel >= 1 && l.PainLevel <= 10 {
+		hasPain := l.PainLevel >= 1 && l.PainLevel <= 10
+		if hasPain {
 			painSum += l.PainLevel
 			if painCount == 0 || l.PainLevel < minP {
 				minP = l.PainLevel
@@ -622,6 +661,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 			}
 			b.painCount++
 		}
+		seenInEntry := map[string]struct{}{}
 		for _, t := range strings.Split(l.Tags, ",") {
 			t = strings.TrimSpace(t)
 			if t == "" {
@@ -634,6 +674,20 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 				}
 			}
 			tagCounts[t]++
+			if _, dup := seenInEntry[t]; dup {
+				continue
+			}
+			seenInEntry[t] = struct{}{}
+			acc, ok := tagAcc[t]
+			if !ok {
+				acc = &tagPainAcc{}
+				tagAcc[t] = acc
+			}
+			acc.count++
+			if hasPain {
+				acc.painCount++
+				acc.painSum += l.PainLevel
+			}
 		}
 		trend = append(trend, gin.H{
 			"id":          l.ID,
@@ -643,6 +697,47 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 			"short_notes": l.ShortNotes,
 		})
 	}
+
+	tagPainStats := make([]TagPainStat, 0, len(tagAcc))
+	for k, acc := range tagAcc {
+		withoutCount := painCount - acc.painCount
+		withoutSum := painSum - acc.painSum
+		st := TagPainStat{
+			Key:              k,
+			Count:            acc.count,
+			PainCount:        acc.painCount,
+			WithoutPainCount: withoutCount,
+		}
+		if acc.painCount > 0 {
+			avg := float64(acc.painSum) / float64(acc.painCount)
+			st.AvgPain = &avg
+		}
+		if withoutCount > 0 {
+			avgW := float64(withoutSum) / float64(withoutCount)
+			st.AvgPainWithout = &avgW
+		}
+		if st.AvgPain != nil && st.AvgPainWithout != nil {
+			d := *st.AvgPain - *st.AvgPainWithout
+			st.Delta = &d
+		}
+		tagPainStats = append(tagPainStats, st)
+	}
+	sort.Slice(tagPainStats, func(i, j int) bool {
+		a, b := tagPainStats[i], tagPainStats[j]
+		if (a.AvgPain != nil) != (b.AvgPain != nil) {
+			return a.AvgPain != nil
+		}
+		if a.AvgPain != nil && b.AvgPain != nil && *a.AvgPain != *b.AvgPain {
+			return *a.AvgPain > *b.AvgPain
+		}
+		if a.PainCount != b.PainCount {
+			return a.PainCount > b.PainCount
+		}
+		if a.Count != b.Count {
+			return a.Count > b.Count
+		}
+		return a.Key < b.Key
+	})
 
 	sort.Strings(dayOrder)
 	daily := make([]DailyPainStat, 0, len(dayOrder))
@@ -690,6 +785,7 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	base["max_pain"] = maxP
 	base["tag_counts"] = tagCounts
 	base["tag_groups"] = groupTagCountsByPack(tagCounts, groupEnabled, customByPack)
+	base["tag_pain_stats"] = tagPainStats
 	base["pain_histogram"] = hist
 	base["days_covered"] = int(spanDays + 0.5)
 	base["entries_per_week"] = perWeek
@@ -697,6 +793,72 @@ func (h *HealthHandler) Summary(c *gin.Context) {
 	base["daily"] = daily
 	base["worst_day"] = worstDay
 	c.JSON(http.StatusOK, base)
+}
+
+// computePreviousPeriod aggregates patient entries in the equal-length window
+// immediately preceding [since, until): [since - span, since). Returns nil when
+// no valid prior window is defined (e.g. span < 1s).
+func (h *HealthHandler) computePreviousPeriod(subjectID string, since, until time.Time, packKeys map[string]struct{}) *PreviousPeriodStat {
+	span := until.Sub(since)
+	if span < time.Second {
+		return nil
+	}
+	prevSince := since.Add(-span)
+
+	var prevLogs []models.HealthLog
+	if err := h.DB.Where("user_id = ? AND created_at >= ? AND created_at < ? AND is_observation = ?",
+		subjectID, prevSince, since, false).
+		Order("created_at asc").Find(&prevLogs).Error; err != nil {
+		return nil
+	}
+	if packKeys != nil {
+		filtered := prevLogs[:0]
+		for _, l := range prevLogs {
+			if packs.LogHasAnyTag(l.Tags, packKeys) {
+				filtered = append(filtered, l)
+			}
+		}
+		prevLogs = filtered
+	}
+
+	painSum, painCount, minP, maxP, severeCount := 0, 0, 0, 0, 0
+	for _, l := range prevLogs {
+		if l.PainLevel >= 1 && l.PainLevel <= 10 {
+			painSum += l.PainLevel
+			if painCount == 0 || l.PainLevel < minP {
+				minP = l.PainLevel
+			}
+			if painCount == 0 || l.PainLevel > maxP {
+				maxP = l.PainLevel
+			}
+			if l.PainLevel >= 7 {
+				severeCount++
+			}
+			painCount++
+		}
+	}
+
+	avgPain := 0.0
+	if painCount > 0 {
+		avgPain = float64(painSum) / float64(painCount)
+	}
+	spanDays := span.Hours() / 24
+	if spanDays < 1 {
+		spanDays = 1
+	}
+	perWeek := float64(len(prevLogs)) / spanDays * 7
+
+	return &PreviousPeriodStat{
+		Since:          prevSince,
+		Until:          since,
+		Count:          len(prevLogs),
+		PainCount:      painCount,
+		AvgPain:        avgPain,
+		MinPain:        minP,
+		MaxPain:        maxP,
+		SevereCount:    severeCount,
+		EntriesPerWeek: perWeek,
+	}
 }
 
 // groupTagCountsByPack buckets frequency by enabled packs (including custom
