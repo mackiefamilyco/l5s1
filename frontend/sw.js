@@ -45,7 +45,11 @@ const PRECACHE_OPTIONAL = [
   "/js/landing.js",
   "/js/landing-route.js",
   "/js/landing-demo.js",
+  "/privacy",
+  "/terms",
 ];
+// Public legal pages: offline navigations must never fall back to the app shell.
+const LEGAL_PATHS = ["/privacy", "/terms"];
 
 function isCacheableImage(request, url) {
   if (request.destination === "image") return true;
@@ -155,7 +159,7 @@ self.addEventListener("fetch", (event) => {
         const cached =
           isNavigation && url.pathname === "/" ? null : await cache.match(request);
         if (cached) return cached;
-        if (isNavigation) {
+        if (isNavigation && !LEGAL_PATHS.includes(url.pathname)) {
           const shell = await cache.match(APP_SHELL);
           if (shell) return shell;
         }
