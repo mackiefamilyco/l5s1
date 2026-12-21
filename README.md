@@ -170,7 +170,7 @@ Signed-out visitors to `/` see a static landing page (`frontend/landing.html`); 
 
 ## Local development
 
-CI runs on every `dev` push and PR (tests, vet, gosec, govulncheck, eslint); container images still build on `v*-beta.*` tags only. Dependabot (weekly, grouped minor/patch, targeting `dev`) watches Go modules, npm, GitHub Actions and Docker. Test locally before cutting a beta:
+CI runs on every `dev` push and PR (tests, vet, gosec, govulncheck, eslint), and a separate `Security` workflow adds weekly govulncheck plus Trivy filesystem and image scans (see `docs/05-security-scan.md`); container images still build on `v*-beta.*` tags only. Dependabot (weekly, grouped minor/patch, targeting `dev`) watches Go modules, npm, GitHub Actions and Docker. Test locally before cutting a beta:
 
 ```bash
 make up       # Docker (local image, non-root l5s1 user; APP_UID matches your uid)
@@ -195,7 +195,7 @@ When ready: bump `VERSION` / `CHANGELOG.md`, commit,
 | Architecture | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) |
 | Docker + passkeys | [docs/04-docker-passkeys.md](./docs/04-docker-passkeys.md) |
 | Multi-device codes | [docs/06-multi-device-codes.md](./docs/06-multi-device-codes.md) |
-| Security scans | [docs/05-security-scan.md](./docs/05-security-scan.md) |
+| Security scans (incl. CI `Security` workflow) | [docs/05-security-scan.md](./docs/05-security-scan.md) |
 | Hosted deploy | [deploy/lazyapp/README.md](./deploy/lazyapp/README.md) |
 | Design history (early plans) | [docs/01-brainstorm-webauthn.md](./docs/01-brainstorm-webauthn.md), [02](./docs/02-file-tree-plan.md), [03](./docs/03-execution-walkthrough.md) |
 

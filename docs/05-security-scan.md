@@ -51,6 +51,18 @@ The SPA builds HTML strings for lists/cards. User-controlled fields (notes, name
 
 No `eval`, `new Function`, or hardcoded secrets found in app JS.
 
+## CI: `Security` workflow
+
+`.github/workflows/security.yml` runs on PRs and pushes to `dev`, weekly (Mondays 08:00 UTC) and via manual dispatch (**Actions → Security → Run workflow**).
+
+| Job | Scans | Fails when |
+|-----|-------|-----------|
+| `govulncheck` | Go call graph (`govulncheck@v1.11.0`) | A reachable vulnerability is found (`ci.yml` also runs it; this job adds the weekly run) |
+| `trivy-fs` | Repo filesystem (Go modules, npm lockfile, Dockerfile, config) | A `CRITICAL`/`HIGH` finding **with a fix available** |
+| `trivy-image` | Image built locally (`docker build -t l5s1:ci-scan .`) | A `CRITICAL`/`HIGH` finding **with a fix available** (OS packages and binaries) |
+
+Trivy uses `ignore-unfixed: true` to keep noise low; no `.trivyignore` is used. `aquasecurity/trivy-action` is pinned to a full commit SHA and Trivy to `v0.77.0` (no `latest`). Results are printed as tables in the job logs (open the failing job → the Trivy step); SARIF/code scanning is not used, so permissions are `contents: read` only. Fix by upgrading the named dependency or base image, then re-run.
+
 ## How to re-run
 
 ```bash

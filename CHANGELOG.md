@@ -6,6 +6,12 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 
 > Image pull commands in entries up to `v0.0.1-beta.35` used the pre-move owner path, shown here as `<previous-owner>`.
 
+## [Unreleased]
+
+### Added
+- **`Security` GitHub Actions workflow (`.github/workflows/security.yml`):** low-noise CVE scanning on PRs and pushes to `dev`, weekly (Mondays 08:00 UTC) and on manual dispatch. Jobs: `govulncheck` (pinned `v1.11.0`), `trivy-fs` (repo filesystem) and `trivy-image` (local `docker build` of the image). Trivy fails only on fixable `CRITICAL`/`HIGH` findings (`ignore-unfixed`); `aquasecurity/trivy-action` is pinned to a commit SHA with Trivy `v0.77.0`. Table output in logs, no SARIF upload, `contents: read` only. Docs: `docs/05-security-scan.md`, `README.md`.
+- No application code, schema, or version changes.
+
 ## [0.0.1-beta.41] — 2026-12-20
 
 ### Added
