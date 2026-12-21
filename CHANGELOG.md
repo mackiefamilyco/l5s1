@@ -6,7 +6,7 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 
 > Image pull commands in entries up to `v0.0.1-beta.35` used the pre-move owner path, shown here as `<previous-owner>`.
 
-## [Unreleased]
+## [0.0.1-beta.40] — 2026-12-20
 
 ### Added
 - **Public privacy policy and terms of use pages:** `GET|HEAD /privacy` and `/terms` serve static `frontend/privacy.html` and `frontend/terms.html` to everyone (signed in or not, no auth), with `Cache-Control: no-cache` and the unchanged security headers/CSP. `/privacy/` and `/terms/` redirect to the canonical paths. Styles are appended to `frontend/css/landing.css` (`.lp-legal`).
