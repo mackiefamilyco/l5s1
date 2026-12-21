@@ -1860,6 +1860,531 @@ button.tag-group-toggle:hover {
   color: var(--muted);
 }
 
+/* ——— Visit summary & Doctor sheet graphs (6 charts) ——— */
+.section-title--split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+}
+
+.chart-subtabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, auto));
+  gap: 0.2rem;
+  padding: 0.2rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+
+.chart-subtabs[hidden] {
+  display: none !important;
+}
+
+.chart-subtab {
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.35rem 0.75rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.chart-subtab:hover {
+  color: var(--text);
+}
+
+.chart-subtab.active {
+  background: var(--surface);
+  color: var(--primary-ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.chart-subheading {
+  margin: 0 0 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.chart-caption,
+.chart-note {
+  margin: 0.45rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.chart-legend-open-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  background: var(--surface);
+  display: inline-block;
+}
+
+.chart-legend-dash {
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed var(--text-secondary);
+  display: inline-block;
+}
+
+/* Period comparison (Graph 5) */
+.period-compare-panel {
+  margin-top: 0.75rem;
+}
+
+.period-compare-panel[hidden],
+.clin-tag-pain-panel[hidden],
+.clin-tag-freq-panel[hidden] {
+  display: none !important;
+}
+
+.period-compare-wrap,
+.tag-pain-wrap,
+.timing-patterns-wrap,
+.cal-grid-wrap,
+.tag-freq-wrap {
+  padding: 0.75rem 0.65rem 0.65rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.compare-svg,
+.tag-pain-svg,
+.timing-svg,
+.cal-grid-svg,
+.tag-freq-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.compare-row-label {
+  fill: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--font);
+}
+
+.compare-row-label--current {
+  fill: var(--text);
+  font-weight: 700;
+}
+
+.compare-track {
+  stroke: var(--border);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.compare-span--prior {
+  stroke: var(--border-strong);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.compare-span--current {
+  stroke: var(--primary);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+}
+
+.compare-tick--prior {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+.compare-tick--current {
+  stroke: var(--primary-ink);
+  stroke-width: 1.75;
+}
+
+.compare-dot {
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.compare-dot--prior {
+  fill: var(--muted);
+}
+
+.compare-val {
+  font-size: 9.5px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+
+.compare-val--prior {
+  fill: var(--muted);
+}
+
+.compare-val--current {
+  fill: var(--text);
+}
+
+.compare-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.2rem, 1fr));
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+}
+
+.compare-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.compare-chip--better {
+  background: var(--success-soft);
+  border-color: #a7f3d0;
+}
+
+.compare-chip--worse {
+  background: var(--danger-soft);
+  border-color: #fecaca;
+}
+
+.compare-chip-label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.compare-chip-val {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Pain by tag lollipop (Graph 2) */
+.clin-tag-pain-panel {
+  margin-top: 0.75rem;
+}
+
+.lollipop-overall-line {
+  stroke: var(--text-secondary);
+  stroke-width: 1.4;
+  stroke-dasharray: 3 3;
+}
+
+.lollipop-overall-label {
+  fill: var(--text-secondary);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+
+.lollipop-tag-label {
+  fill: var(--text);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+
+.lollipop-stat-label {
+  fill: var(--muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  font-family: var(--font);
+}
+
+.lollipop-track {
+  stroke: var(--border);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.lollipop-delta {
+  stroke-width: 2.75;
+  stroke-linecap: round;
+}
+
+.lollipop-delta--up {
+  stroke: #dc2626;
+}
+
+.lollipop-delta--down {
+  stroke: #059669;
+}
+
+.lollipop-delta--flat {
+  stroke: var(--muted);
+}
+
+.lollipop-without {
+  fill: var(--surface);
+  stroke: var(--muted);
+  stroke-width: 1.8;
+}
+
+.lollipop-with {
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+/* Timing patterns (Graph 3) */
+.timing-panel {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.timing-patterns-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.timing-block + .timing-block {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.timing-bar {
+  stroke: transparent;
+  stroke-width: 1;
+}
+
+.timing-bar--low { fill: #10b981; }
+.timing-bar--mid { fill: #f59e0b; }
+.timing-bar--high { fill: #ef4444; }
+.timing-bar--none { fill: var(--primary); }
+
+.timing-bar--dim {
+  opacity: 0.42;
+  stroke: var(--text-secondary);
+  stroke-dasharray: 2 2;
+}
+
+.timing-whisker,
+.timing-whisker-cap {
+  stroke: var(--text-secondary);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.timing-val-text {
+  fill: var(--text);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+
+.timing-val-text--empty {
+  fill: var(--muted);
+}
+
+.timing-cat-text {
+  fill: var(--text);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+
+.timing-sub-text,
+.timing-n-text {
+  fill: var(--muted);
+  font-size: 8.5px;
+  font-weight: 600;
+  font-family: var(--font);
+}
+
+.timing-compare {
+  margin: 0.45rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+/* Daily severity calendar grid & flare streak (Graph 4) */
+.cal-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.1rem, 1fr));
+  gap: 0.4rem;
+  margin-bottom: 0.65rem;
+}
+
+.cal-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.cal-stat span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.cal-stat strong {
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.cal-stat--low { border-left: 3px solid #10b981; }
+.cal-stat--mid { border-left: 3px solid #f59e0b; }
+.cal-stat--high { border-left: 3px solid #dc2626; }
+.cal-stat--checkin { border-left: 3px solid var(--primary); }
+
+.cal-axis-text,
+.cal-month-text {
+  fill: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+
+.cal-cell--low {
+  fill: #34d399;
+  stroke: #059669;
+  stroke-width: 0.8;
+}
+
+.cal-cell--mid {
+  fill: #fbbf24;
+  stroke: #b45309;
+  stroke-width: 0.9;
+}
+
+.cal-cell-mid-dot {
+  fill: #78350f;
+}
+
+.cal-cell--high {
+  fill: #f87171;
+  stroke: #991b1b;
+  stroke-width: 1.7;
+}
+
+.cal-pat-line {
+  stroke: #7f1d1d;
+  stroke-width: 1.1;
+  opacity: 0.65;
+}
+
+.cal-cell--checkin {
+  fill: var(--surface);
+  stroke: var(--primary);
+  stroke-width: 1;
+}
+
+.cal-cell-ring {
+  stroke: var(--primary-ink);
+  stroke-width: 1.6;
+}
+
+.cal-cell--empty {
+  fill: transparent;
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+.cal-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 2.5px;
+  box-sizing: border-box;
+}
+
+.cal-swatch--low {
+  background: #34d399;
+  border: 1px solid #059669;
+}
+
+.cal-swatch--mid {
+  background: #fbbf24;
+  border: 1px solid #b45309;
+}
+
+.cal-swatch--high {
+  background: repeating-linear-gradient(
+    -45deg,
+    #f87171,
+    #f87171 2px,
+    #b91c1c 2px,
+    #b91c1c 3.5px
+  );
+  border: 1.5px solid #991b1b;
+}
+
+.cal-swatch--checkin {
+  background: radial-gradient(circle, transparent 28%, var(--primary-ink) 30%, var(--primary-ink) 56%, var(--surface) 58%);
+  border: 1px solid var(--primary);
+}
+
+.cal-swatch--empty {
+  background: transparent;
+  border: 1.25px dashed var(--border-strong);
+}
+
+/* Weekly tag frequency mini-bars (Graph 6) */
+.clin-tag-freq-panel {
+  margin-top: 0.75rem;
+}
+
+.tag-freq-disclosure {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.tag-freq-panel {
+  margin-top: 0.55rem;
+}
+
+.tag-freq-panel[hidden] {
+  display: none;
+}
+
+.tag-freq-label {
+  fill: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--font);
+}
+
+.tag-freq-total {
+  fill: var(--primary-ink);
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+
+.tag-freq-baseline {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.tag-freq-bar {
+  fill: var(--primary);
+}
+
+.tag-freq-bar-zero {
+  fill: var(--border-strong);
+  opacity: 0.55;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -2933,7 +3458,12 @@ button:focus:not(:focus-visible) {
   .summary-grid .stat,
   .clin-tag-group,
   .pain-histogram,
-  .pain-trend-wrap {
+  .pain-trend-wrap,
+  .period-compare-wrap,
+  .tag-pain-wrap,
+  .timing-block,
+  .cal-grid-wrap,
+  .tag-freq-wrap {
     break-inside: avoid;
   }
 
@@ -2943,7 +3473,20 @@ button:focus:not(:focus-visible) {
   .tag-badge,
   .chart-band,
   .chart-avg-line,
-  .chart-avg-dot {
+  .chart-avg-dot,
+  .timing-bar,
+  .cal-cell,
+  .cal-swatch,
+  .compare-span,
+  .compare-dot,
+  .compare-chip,
+  .lollipop-delta,
+  .lollipop-with,
+  .tag-freq-bar,
+  .ds-mix-seg,
+  .ds-spark-line,
+  .ds-spark-worst-dot,
+  .ds-obs-diamond {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }

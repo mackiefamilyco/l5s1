@@ -203,4 +203,36 @@ test("read-only partner doctor sheet renders patient doctor_questions without ed
   assert.match(emptyHTML, /No questions added yet\./);
   assert.match(emptyHTML, /ds-questions-blank-lines/);
   assert.doesNotMatch(emptyHTML, /data-ds-q-new/);
+  assert.doesNotMatch(emptyHTML, /ds-charts/);
+});
+
+test("doctor sheet places compact sparkline + severity mix between ds-metrics and ds-two-col and shows avg delta when prior >= 3", () => {
+  const summary = {
+    patient_name: "Tom",
+    count: 10,
+    pain_count: 8,
+    avg_pain: 5.1,
+    min_pain: 2,
+    max_pain: 9,
+    entries_per_week: 3.2,
+    daily: [
+      { date: "2026-12-01", count: 2, pain_count: 2, avg_pain: 3.0, min_pain: 2, max_pain: 4 },
+      { date: "2026-12-08", count: 3, pain_count: 3, avg_pain: 7.0, min_pain: 6, max_pain: 9 },
+    ],
+    pain_histogram: [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+    observations: [{ created_at: "2026-12-05T12:00:00Z", author_name: "Sam", short_notes: "Rested" }],
+    previous_period: { pain_count: 6, avg_pain: 6.3, min_pain: 4, max_pain: 8, severe_count: 2 },
+  };
+  const model = buildDoctorSheetModel(summary, [], { locale: "en-US" });
+  assert.equal(model.avgPainDeltaText, "↓ 1.2 vs prior");
+
+  const html = renderDoctorSheetHTML(model, { readOnly: true, idPrefix: "partner-sum" });
+  const metricsPos = html.indexOf('class="ds-metrics"');
+  const chartsPos = html.indexOf('class="ds-charts"');
+  const twoColPos = html.indexOf('class="ds-two-col"');
+  assert.ok(metricsPos > 0 && chartsPos > metricsPos && twoColPos > chartsPos, "ds-charts must sit between ds-metrics and ds-two-col");
+  assert.ok(html.includes("↓ 1.2 vs prior"));
+  assert.ok(html.includes("ds-sparkline-svg"));
+  assert.ok(html.includes("ds-mix-svg"));
+  assert.doesNotMatch(html, /\sstyle=/i);
 });

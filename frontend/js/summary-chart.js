@@ -114,14 +114,74 @@ export function resolveLastVisitState({
   };
 }
 
-function round1(n) {
+export function round1(n) {
   return Math.round(n * 10) / 10;
 }
 
-function dayEpoch(ymd) {
-  const iso = ymd.includes("T") ? ymd : `${ymd}T00:00:00Z`;
+export function dayEpoch(ymd) {
+  if (!ymd) return null;
+  const raw = String(ymd);
+  const iso = raw.includes("T") ? raw.slice(0, 10) + "T00:00:00Z" : `${raw}T00:00:00Z`;
   const ms = Date.parse(iso);
   return Number.isNaN(ms) ? null : Math.round(ms / 86400000);
+}
+
+export function ymdFromDayEpoch(epoch) {
+  const d = new Date(epoch * 86400000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function normalizeDailyPainPoints(daily) {
+  return (Array.isArray(daily) ? daily : [])
+    .filter((d) => d && Number(d.pain_count) > 0 && d.avg_pain != null)
+    .map((d) => ({
+      date: String(d.date),
+      day: dayEpoch(String(d.date)),
+      count: Number(d.count ?? d.pain_count),
+      painCount: Number(d.pain_count),
+      avg: Number(d.avg_pain),
+      min: d.min_pain != null ? Number(d.min_pain) : Number(d.avg_pain),
+      max: d.max_pain != null ? Number(d.max_pain) : Number(d.avg_pain),
+    }))
+    .filter((p) => Number.isFinite(p.avg));
+}
+
+export function computePainTrendLayout(points, { padLeft, padTop, plotW, plotH, locale = "en-US" }) {
+  const yFor = (v) => round1(padTop + plotH * (1 - Math.max(0, Math.min(10, v)) / 10));
+  const validDays = points.length > 0 && points.every((p) => p.day != null);
+  const minDay = validDays ? Math.min(...points.map((p) => p.day)) : 0;
+  const maxDay = validDays ? Math.max(...points.map((p) => p.day)) : Math.max(0, points.length - 1);
+  const span = maxDay - minDay;
+
+  const xForDay = (dayVal, idx = 0) => {
+    if (points.length === 1) return round1(padLeft + plotW / 2);
+    if (validDays && span > 0 && dayVal != null) {
+      return round1(padLeft + ((dayVal - minDay) / span) * plotW);
+    }
+    return round1(padLeft + (idx / Math.max(1, points.length - 1)) * plotW);
+  };
+
+  const coords = points.map((p, idx) => ({
+    ...p,
+    x: xForDay(p.day, idx),
+    yAvg: yFor(p.avg),
+    yMin: yFor(p.min),
+    yMax: yFor(p.max),
+    shortDate: formatUTCShortDate(p.date, locale),
+  }));
+
+  return { yFor, xForDay, coords, validDays, minDay, maxDay, span };
+}
+
+export function renderSeverityBandRects({ x, width, yFor, lowCut = 3.5, highCut = 6.5 }) {
+  return `
+    <rect class="chart-band chart-band--high" x="${x}" y="${yFor(10)}" width="${width}" height="${round1(yFor(highCut) - yFor(10))}" />
+    <rect class="chart-band chart-band--mid" x="${x}" y="${yFor(highCut)}" width="${width}" height="${round1(yFor(lowCut) - yFor(highCut))}" />
+    <rect class="chart-band chart-band--low" x="${x}" y="${yFor(lowCut)}" width="${width}" height="${round1(yFor(0) - yFor(lowCut))}" />
+  `;
 }
 
 /**
@@ -131,18 +191,7 @@ function dayEpoch(ymd) {
  * @param {{ tableId?: string, locale?: string }} [opts]
  */
 export function renderPainTrendChart(daily, opts = {}) {
-  const points = (Array.isArray(daily) ? daily : [])
-    .filter((d) => d && Number(d.pain_count) > 0 && d.avg_pain != null)
-    .map((d) => ({
-      date: String(d.date),
-      day: dayEpoch(String(d.date)),
-      painCount: Number(d.pain_count),
-      avg: Number(d.avg_pain),
-      min: d.min_pain != null ? Number(d.min_pain) : Number(d.avg_pain),
-      max: d.max_pain != null ? Number(d.max_pain) : Number(d.avg_pain),
-    }))
-    .filter((p) => Number.isFinite(p.avg));
-
+  const points = normalizeDailyPainPoints(daily);
   if (!points.length) return "";
 
   const locale = opts.locale || "en-US";
@@ -157,39 +206,10 @@ export function renderPainTrendChart(daily, opts = {}) {
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  // Y axis covers 0-10 with labeled pain scale ticks 1..10
-  const yFor = (v) => round1(padTop + plotH * (1 - Math.max(0, Math.min(10, v)) / 10));
-
-  const validDays = points.every((p) => p.day != null);
-  const minDay = validDays ? Math.min(...points.map((p) => p.day)) : 0;
-  const maxDay = validDays ? Math.max(...points.map((p) => p.day)) : points.length - 1;
-  const span = maxDay - minDay;
-
-  const coords = points.map((p, idx) => {
-    let x;
-    if (points.length === 1) {
-      x = round1(padLeft + plotW / 2);
-    } else if (validDays && span > 0) {
-      x = round1(padLeft + ((p.day - minDay) / span) * plotW);
-    } else {
-      x = round1(padLeft + (idx / (points.length - 1)) * plotW);
-    }
-    return {
-      ...p,
-      x,
-      yAvg: yFor(p.avg),
-      yMin: yFor(p.min),
-      yMax: yFor(p.max),
-      shortDate: formatUTCShortDate(p.date, locale),
-    };
-  });
+  const { yFor, coords } = computePainTrendLayout(points, { padLeft, padTop, plotW, plotH, locale });
 
   // Subtle severity band fills (1-3 low, 4-6 mid, 7-10 high)
-  const bandsSVG = `
-    <rect class="chart-band chart-band--high" x="${padLeft}" y="${yFor(10)}" width="${plotW}" height="${round1(yFor(6.5) - yFor(10))}" />
-    <rect class="chart-band chart-band--mid" x="${padLeft}" y="${yFor(6.5)}" width="${plotW}" height="${round1(yFor(3.5) - yFor(6.5))}" />
-    <rect class="chart-band chart-band--low" x="${padLeft}" y="${yFor(3.5)}" width="${plotW}" height="${round1(yFor(0) - yFor(3.5))}" />
-  `;
+  const bandsSVG = renderSeverityBandRects({ x: padLeft, width: plotW, yFor });
 
   // Horizontal grid lines and Y-axis ticks (1, 4, 7, 10)
   const yTicks = [1, 4, 7, 10];
@@ -305,12 +325,12 @@ function pickTickIndices(len, maxTicks) {
   return [...new Set(out)];
 }
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) =>
+export function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
 }
 
-function escapeAttr(s) {
-  return escapeHtml(s);
+export function escapeAttr(s) {
+  return escapeHtml(s).replace(/`/g, "");
 }

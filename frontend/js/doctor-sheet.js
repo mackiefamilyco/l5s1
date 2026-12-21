@@ -5,6 +5,7 @@
 
 import { formatCalendarDate } from "./helpers.js";
 import { formatUTCShortDate } from "./summary-chart.js";
+import { formatDoctorAvgDelta, renderDoctorSparklineAndMix } from "./summary-graphs.js";
 
 export const MAX_DOCTOR_QUESTIONS = 20;
 export const MAX_DOCTOR_QUESTION_LEN = 300;
@@ -275,6 +276,7 @@ export function buildDoctorSheetModel(summary, questions, opts = {}) {
     entryCount,
     painCount,
     avgPainText: painCount > 0 ? `${Number(data.avg_pain || 0).toFixed(1)} / 10` : "No pain readings",
+    avgPainDeltaText: formatDoctorAvgDelta(data),
     rangeText: painCount > 0 ? `${data.min_pain} – ${data.max_pain}` : "—",
     entriesPerWeekText: Number(data.entries_per_week || 0).toFixed(1),
     worstDays,
@@ -282,6 +284,13 @@ export function buildDoctorSheetModel(summary, questions, opts = {}) {
     partnerNotes,
     partnerNotesExtra: Math.max(0, allObs.length - partnerNotes.length),
     questions: normalizeDoctorQuestions(rawQuestions),
+    locale,
+    chartsData: {
+      pain_count: painCount,
+      daily: Array.isArray(data.daily) ? data.daily : [],
+      pain_histogram: Array.isArray(data.pain_histogram) ? data.pain_histogram : [],
+      observations: allObs,
+    },
   };
 }
 
@@ -390,6 +399,13 @@ export function renderDoctorSheetHTML(model, opts = {}) {
     questionsEditorHTML = `<p class="muted ds-empty no-print">No questions added yet.</p>`;
   }
 
+  const chartsHTML = model.chartsData
+    ? renderDoctorSparklineAndMix(model.chartsData, {
+        idPrefix: opts.idPrefix || "clin",
+        locale: model.locale,
+      })
+    : "";
+
   return `
     <article class="doctor-sheet" aria-label="One-page doctor sheet">
       <header class="ds-header">
@@ -404,6 +420,7 @@ export function renderDoctorSheetHTML(model, opts = {}) {
         <div class="ds-metric">
           <span class="ds-metric-label">Average pain</span>
           <strong class="ds-metric-value">${escapeHtml(model.avgPainText)}</strong>
+          ${model.avgPainDeltaText ? `<span class="ds-metric-delta">${escapeHtml(model.avgPainDeltaText)}</span>` : ""}
         </div>
         <div class="ds-metric">
           <span class="ds-metric-label">Pain range</span>
@@ -414,6 +431,8 @@ export function renderDoctorSheetHTML(model, opts = {}) {
           <strong class="ds-metric-value">${model.entryCount} (${escapeHtml(model.entriesPerWeekText)}/wk)</strong>
         </div>
       </div>
+
+      ${chartsHTML}
 
       <div class="ds-two-col">
         <section class="ds-section">

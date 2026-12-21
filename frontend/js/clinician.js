@@ -20,6 +20,13 @@ import {
   sliceTimeline,
 } from "./summary-chart.js";
 import {
+  renderDailyCalendarGrid,
+  renderPeriodComparisonChart,
+  renderTagPainLollipopChart,
+  renderTimingPatternsChart,
+  renderWeeklyTagFrequencyChart,
+} from "./summary-graphs.js";
+import {
   ensureTagCatalog,
   formatWhen,
   labelForTag,
@@ -67,6 +74,7 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
   let activePackFilter = "all";
   let activePatientId = null;
   let activeSubView = "summary"; // "summary" | "doctor"
+  let activeTrendTab = "trend"; // "trend" | "calendar"
   let lastSummary = null;
   let showAllTimeline = false;
   let effectiveLastVisitISO = null;
@@ -105,14 +113,44 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
   const doctorSheetEl = q("doctor-sheet");
   const printBtnEl = q("btn-print");
   const overviewEl = q("overview");
+  const periodCompareEl = q("period-compare");
   const trendChartSec = q("trend-chart-section");
+  const trendHeadingEl = q("trend-heading");
+  const trendViewTabsEl = q("trend-view-tabs");
   const trendChartEl = q("trend-chart");
+  const calendarChartEl = q("calendar-chart");
   const histEl = q("histogram");
+  const timingSecEl = q("timing-section");
+  const timingEl = q("timing-patterns");
   const tagsHeadingEl = q("tags-heading");
   const tagsEl = q("tags");
+  const tagPainEl = q("tag-pain");
+  const tagFreqEl = q("tag-freq");
   const obsListEl = q("observations");
   const trendListEl = q("trend-list");
   const timelineFooterEl = q("timeline-footer");
+
+  function setTrendTab(nextTab) {
+    activeTrendTab = nextTab === "calendar" ? "calendar" : "trend";
+    const hasTrend = Boolean(trendChartEl?.innerHTML);
+    const hasCal = Boolean(calendarChartEl?.innerHTML);
+    const effTab = activeTrendTab === "trend" && !hasTrend && hasCal ? "calendar" : activeTrendTab;
+    trendViewTabsEl?.querySelectorAll('button[role="tab"]').forEach((tab) => {
+      const on = tab.dataset.trendView === effTab;
+      tab.classList.toggle("active", on);
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+      tab.setAttribute("tabindex", on ? "0" : "-1");
+    });
+    if (trendChartEl) trendChartEl.hidden = effTab !== "trend" || !hasTrend;
+    if (calendarChartEl) calendarChartEl.hidden = effTab !== "calendar" || !hasCal;
+  }
+
+  trendViewTabsEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-trend-view]");
+    if (!btn) return;
+    setTrendTab(btn.dataset.trendView);
+  });
+  bindTablistKeyboard(trendViewTabsEl, (tab) => setTrendTab(tab.dataset.trendView));
 
   function setSubView(nextView) {
     activeSubView = nextView === "doctor" ? "doctor" : "summary";
@@ -305,16 +343,28 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
     void refresh();
   });
 
-  // Wire data table toggle inside chart container
-  trendChartEl?.addEventListener("click", (e) => {
-    const btn = e.target.closest(".chart-table-toggle");
-    if (!btn) return;
-    const open = btn.getAttribute("aria-expanded") !== "true";
-    btn.setAttribute("aria-expanded", open ? "true" : "false");
-    btn.textContent = open ? "Hide daily data table" : "Show daily data table";
-    const targetId = btn.getAttribute("aria-controls");
-    const target = targetId ? document.getElementById(targetId) : null;
-    if (target) target.hidden = !open;
+  // Wire data table toggles and expandable graph disclosures across Visit summary & Doctor sheet
+  container.addEventListener("click", (e) => {
+    const tblBtn = e.target.closest(".chart-table-toggle");
+    if (tblBtn) {
+      const open = tblBtn.getAttribute("aria-expanded") !== "true";
+      tblBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      const hideLabel = tblBtn.dataset.tableHide || "Hide daily data table";
+      const showLabel = tblBtn.dataset.tableShow || "Show daily data table";
+      tblBtn.textContent = open ? hideLabel : showLabel;
+      const targetId = tblBtn.getAttribute("aria-controls");
+      const target = targetId ? document.getElementById(targetId) : null;
+      if (target) target.hidden = !open;
+      return;
+    }
+    const freqBtn = e.target.closest("[data-freq-toggle]");
+    if (freqBtn) {
+      const open = freqBtn.getAttribute("aria-expanded") !== "true";
+      freqBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      const targetId = freqBtn.getAttribute("aria-controls");
+      const target = targetId ? document.getElementById(targetId) : null;
+      if (target) target.hidden = !open;
+    }
   });
 
   // Wire timeline "Show all" / "Show fewer" toggle
@@ -569,20 +619,39 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
         `;
       }
 
-      // Pain-over-time SVG trend chart (hidden when pain_count == 0)
-      if (trendChartSec && trendChartEl) {
-        const chartHTML =
+      // This period vs prior period comparison (hidden when prior period pain_count < 3)
+      if (periodCompareEl) {
+        const cmpHTML = renderPeriodComparisonChart(data, { idPrefix });
+        periodCompareEl.hidden = !cmpHTML;
+        periodCompareEl.innerHTML = cmpHTML;
+      }
+
+      // Pain-over-time trend line & daily severity calendar grid (calendar works for pain-0 too)
+      if (trendChartSec && trendChartEl && calendarChartEl) {
+        const trendHTML =
           painCount > 0
             ? renderPainTrendChart(data.daily || [], {
                 tableId: `${idPrefix}-chart-table`,
               })
             : "";
-        if (chartHTML) {
+        const calHTML = renderDailyCalendarGrid(data.daily || [], {
+          idPrefix,
+          since: data.since,
+          until: data.until,
+        });
+        trendChartEl.innerHTML = trendHTML;
+        calendarChartEl.innerHTML = calHTML;
+        if (trendHTML || calHTML) {
           trendChartSec.hidden = false;
-          trendChartEl.innerHTML = chartHTML;
+          if (trendHeadingEl) {
+            trendHeadingEl.textContent = trendHTML ? "Pain over time" : "Daily activity";
+          }
+          if (trendViewTabsEl) {
+            trendViewTabsEl.hidden = !(trendHTML && calHTML);
+          }
+          setTrendTab(trendHTML ? activeTrendTab : "calendar");
         } else {
           trendChartSec.hidden = true;
-          trendChartEl.innerHTML = "";
         }
       }
 
@@ -594,7 +663,17 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
             : `<p class="muted empty-inline">No pain readings in this period.</p>`;
       }
 
-      // Tags in period
+      // Timing patterns: time-of-day & day-of-week (hidden when pain_count < 5)
+      if (timingSecEl && timingEl) {
+        const timingHTML = renderTimingPatternsChart(data.trend || [], {
+          idPrefix,
+          painCount,
+        });
+        timingSecEl.hidden = !timingHTML;
+        timingEl.innerHTML = timingHTML;
+      }
+
+      // Tags in period + Pain by tag lollipop + Weekly tag frequency mini-bars
       if (tagsHeadingEl) {
         tagsHeadingEl.textContent = data.pack_filter_label
           ? `Tags in period · ${data.pack_filter_label}`
@@ -609,6 +688,32 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
         } else {
           tagsEl.innerHTML = renderGroupedTagCounts(groups, counts);
         }
+      }
+      if (tagPainEl) {
+        const tagPainHTML = renderTagPainLollipopChart(data.tag_pain_stats || [], {
+          painCount,
+          overallAvgPain: data.avg_pain,
+          labelForTag,
+          tableId: `${idPrefix}-tag-pain-table`,
+        });
+        tagPainEl.hidden = !tagPainHTML;
+        tagPainEl.innerHTML = tagPainHTML;
+      }
+      if (tagFreqEl) {
+        const tagFreqHTML = renderWeeklyTagFrequencyChart(
+          data.trend || [],
+          data.tag_counts || {},
+          {
+            idPrefix,
+            labelForTag,
+            since: data.since,
+            until: data.until,
+            isSevenDayPreset: activePreset === "7",
+            expandedByDefault: painCount === 0,
+          }
+        );
+        tagFreqEl.hidden = !tagFreqHTML;
+        tagFreqEl.innerHTML = tagFreqHTML;
       }
 
       // Care partner notes
@@ -770,6 +875,7 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
       activePatientId = patientId || null;
       activePreset = "90";
       activePackFilter = "all";
+      activeTrendTab = "trend";
       showAllTimeline = false;
       questionsCtrl.reset();
       if (sinceInput) sinceInput.value = "";
@@ -786,6 +892,7 @@ export function createSummaryView({ container, idPrefix, readOnly = false, onPri
 
   function reset() {
     lastSummary = null;
+    activeTrendTab = "trend";
     questionsCtrl.reset();
     setSubView("summary");
   }
@@ -818,6 +925,10 @@ function buildSummaryShellHTML(idPrefix, readOnly) {
   const doctorTabId = `${escapeAttr(idPrefix)}-tab-doctor`;
   const summaryPaneId = `${escapeAttr(idPrefix)}-pane-summary`;
   const doctorPaneId = `${escapeAttr(idPrefix)}-pane-doctor`;
+  const trendTabId = `${escapeAttr(idPrefix)}-tab-trend`;
+  const calTabId = `${escapeAttr(idPrefix)}-tab-calendar`;
+  const trendPaneId = `${escapeAttr(idPrefix)}-pane-trend`;
+  const calPaneId = `${escapeAttr(idPrefix)}-pane-calendar`;
 
   return `
     <div class="clin-view-tabs no-print" data-sum="view-tabs" role="tablist" aria-label="Summary format">
@@ -863,17 +974,32 @@ function buildSummaryShellHTML(idPrefix, readOnly) {
     <div id="${summaryPaneId}" role="tabpanel" aria-labelledby="${summaryTabId}" data-sum="body">
       <div class="section-title clin-first-section"><h3>Overview</h3></div>
       <div class="summary-grid" data-sum="overview"></div>
+      <div class="period-compare-panel" data-sum="period-compare" hidden></div>
 
       <div data-sum="trend-chart-section" hidden>
-        <div class="section-title"><h3>Pain over time</h3></div>
-        <div class="trend-chart-panel" data-sum="trend-chart"></div>
+        <div class="section-title section-title--split">
+          <h3 data-sum="trend-heading">Pain over time</h3>
+          <div class="chart-subtabs no-print" data-sum="trend-view-tabs" role="tablist" aria-label="Daily chart view">
+            <button type="button" class="chart-subtab active" id="${trendTabId}" role="tab" aria-selected="true" aria-controls="${trendPaneId}" tabindex="0" data-trend-view="trend">Trend line</button>
+            <button type="button" class="chart-subtab" id="${calTabId}" role="tab" aria-selected="false" aria-controls="${calPaneId}" tabindex="-1" data-trend-view="calendar">Calendar</button>
+          </div>
+        </div>
+        <div class="trend-chart-panel" id="${trendPaneId}" role="tabpanel" aria-labelledby="${trendTabId}" data-sum="trend-chart"></div>
+        <div class="trend-chart-panel" id="${calPaneId}" role="tabpanel" aria-labelledby="${calTabId}" data-sum="calendar-chart" hidden></div>
       </div>
 
       <div class="section-title"><h3>Pain distribution</h3></div>
       <div class="hist-panel" data-sum="histogram"></div>
 
+      <div data-sum="timing-section" hidden>
+        <div class="section-title"><h3>Timing patterns</h3></div>
+        <div class="timing-panel" data-sum="timing-patterns"></div>
+      </div>
+
       <div class="section-title"><h3 data-sum="tags-heading">Tags in period</h3></div>
       <div class="clin-tags-panel" data-sum="tags"></div>
+      <div class="clin-tag-pain-panel" data-sum="tag-pain" hidden></div>
+      <div class="clin-tag-freq-panel" data-sum="tag-freq" hidden></div>
 
       <div class="section-title"><h3>Care partner notes</h3></div>
       <ul class="entry-list clin-obs-list" data-sum="observations"></ul>
