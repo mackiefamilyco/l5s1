@@ -6,7 +6,7 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/). Versions fol
 
 > Image pull commands in entries up to `v0.0.1-beta.35` used the pre-move owner path, shown here as `<previous-owner>`.
 
-## [Unreleased]
+## [0.0.1-beta.41] — 2026-12-20
 
 ### Added
 - **Six CSP-safe inline SVG graphs for Visit summary and Doctor sheet (`frontend/js/summary-graphs.js`, `frontend/js/summary-chart.js`, `frontend/js/doctor-sheet.js`, `frontend/js/clinician.js`, `frontend/css/app.css`, `frontend/css/polish.css`):**
