@@ -243,6 +243,17 @@ func New(d Deps) *gin.Engine {
 				// /app always serves the SPA shell (sign-in screen when signed out).
 				revalidate.GET("/app", indexHandler)
 				revalidate.HEAD("/app", indexHandler)
+				// Public legal pages: static, no auth, same document for everyone.
+				// (gin redirects /privacy/ and /terms/ to the canonical paths.)
+				for route, file := range map[string]string{
+					"/privacy": "privacy.html",
+					"/terms":   "terms.html",
+				} {
+					page := filepath.Join(abs, file)
+					legalHandler := func(c *gin.Context) { c.File(page) }
+					revalidate.GET(route, legalHandler)
+					revalidate.HEAD(route, legalHandler)
+				}
 
 				// Icons and images may keep longer caching (only on 2xx/304 responses).
 				longCache := r.Group("", successCacheControl("public, max-age=86400"))

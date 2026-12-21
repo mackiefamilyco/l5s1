@@ -17,7 +17,7 @@
 
 **l5s1** is a pain and symptom tracker you can install on your phone. Tap a pain level, pick a few tags, add a note, and you are done in seconds, even on a bad day. It is for people who live with ongoing pain or several overlapping conditions, and for the partner or family member who helps them keep track.
 
-Sign-in uses passkeys (no passwords). Optional condition packs (spine/stenosis, diabetes, UC/IBD, heart, sleep apnea) choose which tags show up in the check-in, and a care partner you approve can add observations and see your visit summary. Signed-out visitors to [l5s1.com](https://l5s1.com) see a short landing page with a fake-data demo; the app itself lives at `/app`. Accounts are invite-only.
+Sign-in uses passkeys (no passwords). Optional condition packs (spine/stenosis, diabetes, UC/IBD, heart, sleep apnea) choose which tags show up in the check-in, and a care partner you approve can add observations and see your visit summary. Signed-out visitors to [l5s1.com](https://l5s1.com) see a short landing page with a fake-data demo; the app itself lives at `/app`. Public [privacy policy](https://l5s1.com/privacy) and [terms of use](https://l5s1.com/terms) pages live at `/privacy` and `/terms`. Accounts are invite-only.
 
 > **Not medical advice.** L5S1 is a personal logging tool. It is not a medical device and does not diagnose, treat, monitor or give medical advice, and it is not a substitute for professional care.
 

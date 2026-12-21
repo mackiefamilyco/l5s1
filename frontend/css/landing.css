@@ -238,3 +238,16 @@ body.landing { overflow-x: hidden; }
 .lp-demo-entry--low { border-left-color: var(--pain-low); }
 .lp-demo-entry--mid { border-left-color: var(--pain-mid); }
 .lp-demo-entry--high { border-left-color: var(--pain-high); }
+
+/* Legal pages (/privacy, /terms) */
+.lp-legal { max-width: 44rem; padding-top: 2.25rem; padding-bottom: 3rem; }
+.lp-legal h1 { margin: 0 0 1rem; font-family: var(--font-display); font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.15; }
+.lp-legal h2 { margin: 2.25rem 0 0.6rem; font-size: clamp(1.3rem, 4vw, 1.6rem); }
+.lp-legal p, .lp-legal li { color: var(--text); }
+.lp-legal ul { padding-left: 1.25rem; }
+.lp-legal li { margin-bottom: 0.4rem; }
+.lp-legal a { color: var(--primary-ink); }
+.lp-legal .lp-lead { color: var(--text-secondary); }
+.lp-legal .lp-fine { color: var(--text-secondary); font-size: 0.95rem; }
+.lp-legal .lp-disclaimer-box { background: var(--surface-tint); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.9rem 1.1rem; }
+.lp-legal code { font-size: 0.95em; }
